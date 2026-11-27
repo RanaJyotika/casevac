@@ -1,12 +1,9 @@
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeTestRepository, openTestRepository } from "./helpers/test-repository";
 import { resetChallengesForTesting, type RelyingParty } from "@/lib/auth/webauthn";
 import { openPassword, sealPassword, setLoginVaultKeyForTesting } from "@/lib/crypto/login-vault";
 import { getRepository, setRepositoryForTesting } from "@/lib/data";
-import { JsonFileRepository } from "@/lib/data/json-file-repository";
 import type { Actor, StaffRecord } from "@/lib/domain/types";
 import { getMobileAccessForPerson, issueMobileLogin, mobileSignIn } from "@/lib/services/mobile-access-service";
 import {
@@ -21,7 +18,6 @@ import { registerStaff } from "@/lib/services/personnel-service";
 
 const actor: Actor = { id: "ADM-TEST-01", name: "Test Admin" };
 const rp: RelyingParty = { id: "localhost", origin: "http://localhost:3000", name: "CASEVAC Admin" };
-let dir: string;
 
 const b64 = (b: Buffer) => b.toString("base64url");
 const sha256 = (d: Buffer | string) => createHash("sha256").update(d).digest();
@@ -93,9 +89,8 @@ async function challengeFor(personId: string): Promise<string> {
   return begin.options.challenge;
 }
 
-beforeEach(() => {
-  dir = mkdtempSync(path.join(tmpdir(), "casevac-reveal-"));
-  setRepositoryForTesting(new JsonFileRepository(path.join(dir, "db.json")));
+beforeEach(async () => {
+  setRepositoryForTesting(await openTestRepository());
   setLoginVaultKeyForTesting(randomBytes(32));
   resetChallengesForTesting();
   resetRevealThrottleForTesting();
@@ -104,7 +99,7 @@ beforeEach(() => {
 afterEach(() => {
   setRepositoryForTesting(null);
   setLoginVaultKeyForTesting(undefined);
-  rmSync(dir, { recursive: true, force: true });
+  closeTestRepository();
 });
 
 describe("login vault", () => {

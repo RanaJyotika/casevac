@@ -174,7 +174,7 @@ const seedTwo = async () => {
     status: 'YELLOW',
     triage: 'RED',
     injuredMinutesAgo: 45,
-    mechanisms: ['Gunshot', 'Burn'],
+    mechanisms: ['Gunshot', 'Heat / Fire Burn'],
   });
   // Recorded by another medic on this tablet: unidentified, GREEN.
   await seedEvacuation({
@@ -218,8 +218,9 @@ test('Home shows the evacuations recorded on this tablet', async () => {
   await seedTwo();
   const tree = await openHome();
   const text = allText(tree);
-  // Top bar: honest sync status
-  expect(text).toContain('Offline · 2 records queued');
+  // Top bar: honest sync status — every saved form is still to be sent
+  // (2 assessments + 1 interventions & triage).
+  expect(text).toContain('Offline · 3 records queued');
   expect(text).toContain('Not synced yet');
   // Alerts derived from the records
   expect(text).toContain('RED awaiting pickup');
@@ -265,20 +266,25 @@ test('My Casualties / All on Tablet switches the snapshot', async () => {
   expect(find(tree, 'Total casualties: 2', false)).toBeDefined();
   expect(allText(tree)).toContain('Local records on this tablet');
 
-  // By injury: Gunshot + Burn (RED, recorded by me); nothing recorded (GREEN).
+  // By injury group: Gunshot + Heat / Fire Burn (RED, recorded by me);
+  // nothing recorded (GREEN).
   expect(allText(tree)).toContain('Casualties by Injury');
   const injury = (label: string) => find(tree, label, false);
   expect(
-    injury('Gunshot: 1 casualty. RED 1, YELLOW 0, GREEN 0, BLACK 0'),
+    injury(
+      'Bullet / Sharp Object: 1 casualty. RED 1, YELLOW 0, GREEN 0, BLACK 0',
+    ),
   ).toBeDefined();
   expect(
-    injury('Burn: 1 casualty. RED 1, YELLOW 0, GREEN 0, BLACK 0'),
+    injury('Burn / Exposure: 1 casualty. RED 1, YELLOW 0, GREEN 0, BLACK 0'),
   ).toBeDefined();
   expect(
     injury('Not recorded: 1 casualty. RED 0, YELLOW 0, GREEN 1, BLACK 0'),
   ).toBeDefined();
   expect(
-    injury('Blast / IED: 0 casualties. RED 0, YELLOW 0, GREEN 0, BLACK 0'),
+    injury(
+      'Blast / Explosion: 0 casualties. RED 0, YELLOW 0, GREEN 0, BLACK 0',
+    ),
   ).toBeDefined();
 
   await press(tree, 'My Casualties');
@@ -286,7 +292,9 @@ test('My Casualties / All on Tablet switches the snapshot', async () => {
   expect(allText(tree)).toContain('Recorded by you');
   // The injury chart follows the scope too.
   expect(
-    injury('Gunshot: 1 casualty. RED 1, YELLOW 0, GREEN 0, BLACK 0'),
+    injury(
+      'Bullet / Sharp Object: 1 casualty. RED 1, YELLOW 0, GREEN 0, BLACK 0',
+    ),
   ).toBeDefined();
   expect(() =>
     injury('Not recorded: 1 casualty. RED 0, YELLOW 0, GREEN 1, BLACK 0'),
@@ -325,7 +333,7 @@ test('ID search reports an unknown ID without opening any profile', async () => 
   expect(text).not.toContain('Patient Identification');
 });
 
-test('Continue reopens the evacuation in a tab; Sync explains it is not built yet', async () => {
+test('Continue reopens the evacuation in a tab; Sync now explains an unregistered tablet', async () => {
   await seedTwo();
   const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const tree = await openHome();
@@ -340,10 +348,12 @@ test('Continue reopens the evacuation in a tab; Sync explains it is not built ye
   expect(allText(tree)).toContain('SAVED EARLIER');
   // One patient open: no panel; the top bar's Home button returns Home.
   await press(tree, 'Home');
+  // Demo sign-in, no online sign-in yet: the tablet is not registered, so
+  // nothing is sent and the medic is told how to turn sync on.
   await press(tree, 'Unsynced records: Sync now');
   expect(alertSpy).toHaveBeenLastCalledWith(
-    'Sync not available yet',
-    expect.stringContaining('stay saved on this tablet'),
+    'Not synced',
+    expect.stringContaining('Sign in online once'),
   );
   expect(allText(tree)).toContain('Operational Snapshot');
 });
@@ -372,7 +382,7 @@ test('a recent record opens the casualty history, then the full report', async (
   expect(text).toContain('Sepoy');
   expect(text).toContain('9 Demo Rifles');
   expect(text).toContain('O+');
-  expect(text).toContain('Gunshot, Burn');
+  expect(text).toContain('Gunshot, Heat / Fire Burn');
   // This evacuation: assessment and triage saved, handover still pending.
   expect(text).toContain('This evacuation');
   expect(text).toContain('Casualty assessment');

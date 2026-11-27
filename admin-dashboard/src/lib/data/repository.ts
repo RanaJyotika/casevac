@@ -12,6 +12,7 @@ import type {
   IdentityCredential,
   MedicalTeam,
   MobileLoginAccount,
+  NfcCard,
   PersonRecord,
   SequenceKey,
 } from "../domain/types";
@@ -36,6 +37,9 @@ export interface RepositoryReader {
 
   listAdminPasskeys(adminId: string): Promise<AdminPasskey[]>;
 
+  listNfcCards(): Promise<NfcCard[]>;
+  getNfcCard(id: string): Promise<NfcCard | null>;
+
   listAuditEvents(limit: number): Promise<AuditEvent[]>;
 }
 
@@ -53,6 +57,8 @@ export interface RepositoryWriter extends RepositoryReader {
   updateMobileAccount(account: MobileLoginAccount): Promise<void>;
   insertAdminPasskey(passkey: AdminPasskey): Promise<void>;
   updateAdminPasskey(passkey: AdminPasskey): Promise<void>;
+  insertNfcCard(card: NfcCard): Promise<void>;
+  updateNfcCard(card: NfcCard): Promise<void>;
   appendAudit(event: AuditEvent): Promise<void>;
 }
 

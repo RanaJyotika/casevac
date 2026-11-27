@@ -17,6 +17,7 @@ const NOTICES: Record<string, string> = {
   "qr-revoked": "QR revoked. This soldier has no active QR until a new one is issued.",
   "wristband-issued": "Wristband marked as issued.",
   "mobile-revoked": "Mobile sign-in revoked. Tablets delete their offline copy the next time they connect.",
+  "card-revoked": "NFC card revoked. Tablets refuse it once their identity directory is refreshed.",
 };
 
 export default async function PersonProfilePage({ params, searchParams }: PageProps<"/personnel/[id]">) {

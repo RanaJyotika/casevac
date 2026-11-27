@@ -64,6 +64,9 @@ export async function runTransaction<T>(
   const events: AuditEvent[] = [];
   try {
     const result = await getRepository().transaction(async tx => {
+      // A backend may re-run this callback after a write conflict; only the
+      // final, committed attempt's events go to the sink.
+      events.length = 0;
       const audit: AuditFn = async (action, entityType, entityId, summary) => {
         const event: AuditEvent = {
           id: newInternalId(),

@@ -24,6 +24,7 @@ import type { NextAction, Place } from '../services/evacuation/handover';
 import type {
   EvacuationMode,
   EvacuationProcedure,
+  HospitalType,
 } from '../services/evacuation/evacuation';
 
 export interface SampleEpisode {
@@ -86,6 +87,9 @@ export interface SampleEpisode {
     minAgo: number;
     evacuatedMinAgo: number;
     procedure: EvacuationProcedure;
+    /** Evacuate to MH / CH / BH only. */
+    hospital?: HospitalType;
+    destinationNote?: string;
     assistedByMo: boolean;
     assistedByNa: boolean;
     condition: TriageCategory;
@@ -159,7 +163,7 @@ export const SAMPLE_CASUALTIES: readonly SampleCasualty[] = [
         assessment: {
           minAgo: 88,
           conscious: true,
-          mechanisms: ['Blast / IED', 'Fragmentation'],
+          mechanisms: ['IED', 'Fragmentation / Shrapnel'],
           injuryCount: 3,
           status: 'RED',
           march: ['M', 'R', 'C'],
@@ -339,7 +343,7 @@ export const SAMPLE_CASUALTIES: readonly SampleCasualty[] = [
         assessment: {
           minAgo: 232,
           conscious: true,
-          mechanisms: ['Burn'],
+          mechanisms: ['Heat / Fire Burn'],
           injuryCount: 2,
           status: 'YELLOW',
           march: ['A', 'H'],
@@ -385,6 +389,8 @@ export const SAMPLE_CASUALTIES: readonly SampleCasualty[] = [
           minAgo: 180,
           evacuatedMinAgo: 182,
           procedure: 'EVACUATE_TO_MH',
+          hospital: 'CH',
+          destinationNote: 'Surgical team informed by radio; bed confirmed.',
           assistedByMo: true,
           assistedByNa: true,
           condition: 'YELLOW',
@@ -414,7 +420,7 @@ export const SAMPLE_CASUALTIES: readonly SampleCasualty[] = [
         assessment: {
           minAgo: 292,
           conscious: true,
-          mechanisms: ['Vehicle accident'],
+          mechanisms: ['Vehicle Accident'],
           injuryCount: 2,
           status: 'YELLOW',
           march: ['C'],
@@ -451,7 +457,7 @@ export const SAMPLE_CASUALTIES: readonly SampleCasualty[] = [
           initiatedMinAgo: 250,
           place: 'ADS',
           ...RAO,
-          nextAction: 'NEXT_ECHELON',
+          nextAction: 'EVACUATE_HIGHER',
         },
         evacuation: {
           minAgo: 230,
@@ -521,7 +527,7 @@ export const SAMPLE_CASUALTIES: readonly SampleCasualty[] = [
         assessment: {
           minAgo: 143,
           conscious: true,
-          mechanisms: ['Fragmentation'],
+          mechanisms: ['Fragmentation / Shrapnel'],
           injuryCount: 1,
           status: 'YELLOW',
           march: ['M'],
@@ -596,7 +602,7 @@ export const SAMPLE_CASUALTIES: readonly SampleCasualty[] = [
         assessment: {
           minAgo: 6,
           conscious: false,
-          mechanisms: ['Crush', 'Blast / IED'],
+          mechanisms: ['Crush', 'IED'],
           injuryCount: null,
           status: 'RED',
           march: ['A', 'R', 'H'],

@@ -50,6 +50,7 @@ import {
 } from '../screens/AssessmentScreen';
 import { EvacuationCompletedScreen } from '../screens/EvacuationCompletedScreen';
 import { HandoverScreen } from '../screens/HandoverScreen';
+import { DEFAULT_STATION } from '../services/auth/station';
 import { CasualtyHistoryScreen } from '../screens/CasualtyHistoryScreen';
 import { HistoryReportScreen } from '../screens/HistoryReportScreen';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -682,6 +683,7 @@ export function RootNavigator() {
             assessmentId={screen.assessmentId}
             interventionsId={screen.interventionsId}
             recordedBy={clinician.id}
+            station={clinician.station ?? DEFAULT_STATION}
             draftKey={draftKey}
             onCancel={pop}
             onSaved={record =>
@@ -698,6 +700,7 @@ export function RootNavigator() {
       case 'PrepareEvacuation':
         return (
           <PrepareEvacuationScreen
+            station={clinician.station ?? DEFAULT_STATION}
             patient={screen.patient}
             assessmentId={screen.assessmentId}
             handoverId={screen.handoverId}

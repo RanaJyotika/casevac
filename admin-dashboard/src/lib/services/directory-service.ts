@@ -11,6 +11,7 @@ import { getIssuerKey } from "../crypto/qr-issuer";
 import { getRepository } from "../data";
 import { QR_ISSUER } from "../domain/qr-format";
 import { ROLE_DEFINITIONS } from "../domain/roles";
+import { listWithdrawnCardUids } from "./card-service";
 import type { BloodGroup, CredentialStatus, RhFactor, RoleId, Sex } from "../domain/types";
 
 export interface DirectoryPatient {
@@ -75,6 +76,12 @@ export interface IdentityDirectory {
   credentials: DirectoryCredential[];
   /** ACTIVE clinical staff a casualty can be handed over to. Medical officers first. */
   staff: DirectoryStaff[];
+  /**
+   * UIDs (hex) of NFC patient cards withdrawn from use — lost, damaged or
+   * replaced. Tablets refuse these cards even though their credential may
+   * still be valid. Added with NFC cards; older directories omit it.
+   */
+  withdrawnCardUids: string[];
 }
 
 export interface TrustedIssuerKeys {
@@ -164,6 +171,7 @@ export async function buildIdentityDirectory(): Promise<IdentityDirectory> {
     patients,
     credentials: directoryCredentials,
     staff,
+    withdrawnCardUids: await listWithdrawnCardUids(),
   };
 }
 

@@ -30,6 +30,40 @@ Settings → **Load fictional sample records** fills an empty store with demo da
 | `npm test` | Service-layer and QR signing tests (Vitest, temp data files) |
 | `npm run issuer:keygen` | Generate a development Ed25519 QR issuer key into `.env.local` (`-- --force` to rotate) |
 | `npm run mobile:provision` | Write the trusted public key + demo identity directory into `../CasevacMobile/src/provisioning` |
+| `npm run card:keygen` | Generate development NFC card master keys into `.env.local` (`-- --force` to rotate) |
+| `npm run card:writer` | Start the NFC card writer for the USB reader on this PC (`-- --simulate` without hardware) |
+
+## NFC patient cards (USB writer)
+
+A soldier's profile has an **NFC patient card** panel. It writes a MIFARE DESFire EV3 8K card holding the same
+signed credential as the QR, plus an empty record log that medic tablets read and add to offline. Card format:
+`../CasevacMobile/CASEVAC_DOCS/NFC_CARD_FORMAT.md`.
+
+**How the dashboard reaches the USB reader.** A browser cannot talk to a USB smart-card reader, so a small program,
+the *card writer*, runs on the admin PC next to the browser:
+
+```text
+browser (dashboard page)
+  ├─ server action ──▶ dashboard server: checks the soldier, derives THIS card's keys from the master keys
+  ├─ POST /issue ────▶ card writer (http://127.0.0.1:47121) ─ PC/SC ─▶ ACR122U ─ NFC ─▶ card
+  └─ server action ──▶ dashboard server: marks the card ACTIVE, audit log
+```
+
+* The card writer listens on `127.0.0.1` only and answers only the dashboard origin (`http://localhost:3000`,
+  `http://127.0.0.1:3000`, plus `CASEVAC_DASHBOARD_ORIGIN`). It talks to the reader through Windows' Smart Card
+  service (`winscard.dll`, via `koffi`; no build tools needed).
+* Master keys stay on the server. Each write job carries only the keys of that one card, and runs only when that
+  same card (by UID) is on the reader. Tablets later receive the read and append master keys at sign-in, never the
+  keys that change a card's identity.
+
+**Set up once on the issuing PC**
+
+1. Plug in the ACS ACR122U. If Windows' own driver does not work, install the ACS driver from acs.com.hk.
+2. `npm run card:keygen` and restart the dashboard (Settings shows the key version).
+3. `npm run card:writer` in a second terminal and leave it running.
+4. Open a soldier's profile → place a blank DESFire EV3 card on the reader → **Write NFC card**.
+
+`npm run card:writer -- --simulate` runs the same flow against a simulated card, for demos without hardware.
 
 ## Pages
 
@@ -86,5 +120,7 @@ tests/                 Vitest service tests
   the demo `npm run mobile:provision` step (bundled, unencrypted files).
 * The QR issuer key is a development key in `.env.local`. Production needs a protected signing service (HSM/KMS).
 * Professional registration details are recorded but not verified. No sign-in credentials are issued to staff.
-* RFID/NFC is modelled (`IdentityMethod = "NFC"`) but not implemented.
+* NFC cards are written and verified in software against a simulated card; the USB reader path is untested until
+  the hardware arrives. The card's top-level (PICC) master key is left at the factory default for now, so DESFire
+  tools could wipe a card (not read it). Locking it needs legacy DES authentication — see NFC_CARD_FORMAT.md §9.
 * Role changes between medic / doctor / other categories require a new registration (display IDs are permanent).

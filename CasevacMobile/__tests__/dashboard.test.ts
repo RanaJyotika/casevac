@@ -122,47 +122,56 @@ describe('computeDashboardStats', () => {
 });
 
 describe('injuryBreakdown (by type of injury)', () => {
-  it('counts each injury type, groups free text as Other, keeps the untriaged', () => {
+  it('counts each mechanism group once per casualty, free text as Other', () => {
     const rows = injuryBreakdown([
       casualty({
         casualtyId: 'A',
         triage: 'RED',
-        mechanisms: ['Gunshot', 'Burn'],
+        // Two in one group count once there.
+        mechanisms: ['Gunshot', 'Stab / Sharp Object', 'Heat / Fire Burn'],
       }),
       casualty({ casualtyId: 'B', triage: 'YELLOW', mechanisms: ['Gunshot'] }),
       casualty({ casualtyId: 'C', triage: null, mechanisms: ['Snake bite'] }),
       casualty({ casualtyId: 'D', triage: 'GREEN', mechanisms: [] }),
+      // Labels saved by earlier builds still land in their group.
+      casualty({
+        casualtyId: 'F',
+        triage: 'RED',
+        mechanisms: ['Blast / IED', 'Burn'],
+      }),
     ]);
     const row = (name: string) => rows.find(r => r.injury === name)!;
     expect(rows.map(r => r.injury)).toEqual([
-      'Blast / IED',
-      'Gunshot',
-      'Fragmentation',
-      'Burn',
-      'Fall',
-      'Vehicle accident',
-      'Crush',
+      'Blast / Explosion',
+      'Bullet / Sharp Object',
+      'Accident / Impact',
+      'Burn / Exposure',
       'Other',
       'Not recorded',
     ]);
-    expect(row('Gunshot')).toMatchObject({
+    expect(row('Bullet / Sharp Object')).toMatchObject({
       total: 2,
       counts: { RED: 1, YELLOW: 1, GREEN: 0, BLACK: 0 },
       untriaged: 0,
     });
-    expect(row('Burn').total).toBe(1);
+    expect(row('Burn / Exposure').total).toBe(2);
+    expect(row('Blast / Explosion').total).toBe(1);
+    expect(row('Accident / Impact').total).toBe(0);
     expect(row('Other')).toMatchObject({ total: 1, untriaged: 1 });
     expect(row('Not recorded')).toMatchObject({
       total: 1,
       counts: { RED: 0, YELLOW: 0, GREEN: 1, BLACK: 0 },
     });
-    expect(row('Blast / IED').total).toBe(0);
-    // "Not recorded" is listed only when it applies.
-    expect(
-      injuryBreakdown([
-        casualty({ casualtyId: 'E', mechanisms: ['Fall'] }),
-      ]).map(r => r.injury),
-    ).not.toContain('Not recorded');
+  });
+
+  it('lists Unknown and Not recorded only when they apply', () => {
+    const only = (mechanisms: string[]) =>
+      injuryBreakdown([casualty({ casualtyId: 'E', mechanisms })]).map(
+        r => r.injury,
+      );
+    expect(only(['Fall'])).not.toContain('Not recorded');
+    expect(only(['Fall'])).not.toContain('Unknown');
+    expect(only(['Unknown / Not Known'])).toContain('Unknown');
   });
 });
 

@@ -8,6 +8,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { Alert, DefinitionGrid, PageHeader, Panel } from "@/components/ui/layout";
 import { requireAdmin } from "@/lib/auth/session";
 import { getRepository } from "@/lib/data";
+import { getCardMasterKeys } from "@/lib/crypto/card-keys";
 import { getIssuerKey } from "@/lib/crypto/qr-issuer";
 import { QR_FORMAT_DESCRIPTION } from "@/lib/domain/qr-format";
 import { param } from "@/lib/format";
@@ -28,6 +29,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const repo = getRepository();
   const summary = await getDashboardSummary();
   const issuer = getIssuerKey();
+  const cardKeys = getCardMasterKeys();
 
   return (
     <>
@@ -40,7 +42,14 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             items={[
               { label: "Application", value: `Jeevan Admin Dashboard v${packageJson.version}` },
               { label: "Environment", value: process.env.NODE_ENV === "production" ? "Production build" : "Development" },
-              { label: "Data source", value: <span className="flex flex-wrap items-center gap-2"><Badge tone="warn">DEMO</Badge> {repo.description}</span> },
+              {
+                label: "Data source",
+                value: (
+                  <span className="flex flex-wrap items-center gap-2">
+                    {repo.kind === "demo-file" ? <Badge tone="warn">DEMO</Badge> : <Badge tone="ok">POSTGRESQL</Badge>} {repo.description}
+                  </span>
+                ),
+              },
               { label: "Authentication", value: "Demo administrator session (signed cookie, 8 h)" },
               { label: "QR payload format", value: QR_FORMAT_DESCRIPTION, mono: true },
               {
@@ -53,9 +62,21 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                   <span className="flex flex-wrap items-center gap-2"><Badge tone="danger">Not configured</Badge> {issuer.message}</span>
                 ),
               },
-              { label: "Backend / PostgreSQL", value: "Not configured" },
+              { label: "Backend / PostgreSQL", value: repo.kind === "backend" ? "In use" : "Not in use (CASEVAC_DATA_SOURCE=demo-file)" },
               { label: "Mobile synchronisation", value: "Not connected" },
-              { label: "RFID / NFC", value: "Not available (future phase)" },
+              {
+                label: "NFC patient cards",
+                value: cardKeys ? (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Badge tone="warn">DEVELOPMENT</Badge> MIFARE DESFire EV3 · master key version {cardKeys.keyVersion} ·
+                    write cards from a soldier&rsquo;s profile with the USB writer (<span className="font-mono">npm run card:writer</span>)
+                  </span>
+                ) : (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Badge tone="danger">Not configured</Badge> Run <span className="font-mono">npm run card:keygen</span> and restart.
+                  </span>
+                ),
+              },
             ]}
           />
         </Panel>

@@ -2,9 +2,12 @@
  * M13B — Prepare Evacuation (client screen 9). The final step.
  *
  * Opens after Save & Continue on Handover Details (8). Sections:
- *   A Evacuation procedure — the next action for this casualty: Continue at
- *     RAP · Evacuate to ADS · Evacuate to FSC · Evacuate to MH / CH / BH,
- *     with the "Selected action" (e.g. Prepare transfer to ADS)
+ *   A Evacuation procedure — the next action for this casualty, for the
+ *     unit the medic is logged in at: Continue at RAP · Evacuate to ADS ·
+ *     Evacuate to FSC · Evacuate to MH / CH / BH (at an ADS: Continue at
+ *     ADS · Evacuate to FSC · Evacuate to MH / CH / BH),
+ *     with the "Selected action" (e.g. Prepare transfer to ADS). For
+ *     MH / CH / BH: which hospital (optional) and a free-text note
  *   B Date & time of evacuation (of the decision, when continuing at RAP)
  *   C Assisted by medical officer (MO)? — Yes / No
  *   D Assisted by nursing assistant (NA)? — Yes / No
@@ -57,10 +60,12 @@ import {
   type AssessmentStore,
 } from '../services/evacuation/assessment';
 import {
+  HOSPITALS,
   MODES,
-  PROCEDURES,
-  PROCEDURE_ACTION,
-  staysAtRap,
+  asksHospital,
+  procedureAction,
+  proceduresFor,
+  stayUnit,
   getEvacuationStore,
   validateEvacuation,
   type EvacuationErrors,
@@ -73,6 +78,7 @@ import {
 } from '../services/evacuation/interventions';
 import { colors, layout, radius, spacing, typography } from '../theme/tokens';
 import type { TriageCategory } from '../types';
+import type { LoginStation } from '../services/auth/station';
 import { patientLabel, type AssessmentPatient } from './AssessmentScreen';
 
 interface PrepareEvacuationScreenProps {
@@ -80,6 +86,8 @@ interface PrepareEvacuationScreenProps {
   assessmentId: string;
   handoverId: string | null;
   recordedBy: string;
+  /** Medical unit the medic is logged in at; sets the options offered. */
+  station: LoginStation;
   onCancel: () => void;
   onSaved: () => void;
   /** Injected in tests; default to this tablet's stores. */
@@ -105,6 +113,7 @@ export function PrepareEvacuationScreen({
   assessmentId,
   handoverId,
   recordedBy,
+  station,
   onCancel,
   onSaved,
   store,
@@ -224,8 +233,9 @@ export function PrepareEvacuationScreen({
   };
 
   const errorCount = Object.values(errors).filter(Boolean).length;
-  const half = wide ? styles.half : undefined;
-  const atRap = staysAtRap(form.procedure);
+  const half = wide ? styles.half : styles.full;
+  const staysAt = stayUnit(form.procedure);
+  const atRap = staysAt !== null;
   const when = atRap ? 'decision' : 'evacuation';
   const changed =
     latestTriage !== null &&
@@ -273,31 +283,89 @@ export function PrepareEvacuationScreen({
             accessibilityRole="radiogroup"
             accessibilityLabel="Evacuation procedure"
           >
-            {PROCEDURES.map(p => {
+            {proceduresFor(station, form.procedure).map(p => {
               const selected = form.procedure === p.value;
               return (
-                <Pressable
-                  key={p.value}
-                  onPress={() => set('procedure', p.value)}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`${p.label} (${p.meaning})`}
-                  accessibilityState={{ selected, checked: selected }}
-                  style={({ pressed }) => [
-                    styles.mode,
-                    selected && styles.modeOn,
-                    pressed && !selected && styles.pressed,
-                  ]}
-                >
-                  <View style={[styles.box, selected && styles.boxOn]}>
-                    {selected ? (
-                      <Icon name="check" size={18} color={colors.onPrimary} />
-                    ) : null}
-                  </View>
-                  <View style={styles.flex}>
-                    <Text style={styles.modeLabel}>{p.label}</Text>
-                    <Text style={styles.modeMeaning}>{p.meaning}</Text>
-                  </View>
-                </Pressable>
+                <React.Fragment key={p.value}>
+                  <Pressable
+                    onPress={() => set('procedure', p.value)}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`${p.label} (${p.meaning})`}
+                    accessibilityState={{ selected, checked: selected }}
+                    style={({ pressed }) => [
+                      styles.mode,
+                      selected && styles.modeOn,
+                      pressed && !selected && styles.pressed,
+                    ]}
+                  >
+                    <View style={[styles.box, selected && styles.boxOn]}>
+                      {selected ? (
+                        <Icon name="check" size={18} color={colors.onPrimary} />
+                      ) : null}
+                    </View>
+                    <View style={styles.flex}>
+                      <Text style={styles.modeLabel}>{p.label}</Text>
+                      <Text style={styles.modeMeaning}>{p.meaning}</Text>
+                    </View>
+                  </Pressable>
+                  {selected && asksHospital(p.value) ? (
+                    <View style={styles.nested}>
+                      <Text style={styles.nestedLabel}>
+                        Which hospital? (optional)
+                      </Text>
+                      <View
+                        style={styles.hospitals}
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel="Which hospital"
+                      >
+                        {HOSPITALS.map(h => {
+                          const on = form.hospital === h.value;
+                          return (
+                            <Pressable
+                              key={h.value}
+                              onPress={() =>
+                                set('hospital', on ? null : h.value)
+                              }
+                              accessibilityRole="radio"
+                              accessibilityLabel={`${h.meaning} (${h.label})`}
+                              accessibilityState={{ selected: on, checked: on }}
+                              style={({ pressed }) => [
+                                styles.hospital,
+                                on && styles.hospitalOn,
+                                pressed && !on && styles.pressed,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.hospitalCode,
+                                  on && styles.hospitalTextOn,
+                                ]}
+                              >
+                                {h.label}
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.hospitalName,
+                                  on && styles.hospitalTextOn,
+                                ]}
+                              >
+                                {h.meaning}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                      <FormField
+                        label="Hospital name / additional notes (optional)"
+                        value={form.destinationNote ?? ''}
+                        onChangeText={v => set('destinationNote', v)}
+                        placeholder="e.g. 151 Base Hospital, surgical ward informed"
+                        multiline
+                        maxLength={300}
+                      />
+                    </View>
+                  ) : null}
+                </React.Fragment>
               );
             })}
           </View>
@@ -305,7 +373,7 @@ export function PrepareEvacuationScreen({
             <View style={styles.selected} accessibilityLiveRegion="polite">
               <Text style={styles.selectedLabel}>Selected action</Text>
               <Text style={styles.selectedValue}>
-                {PROCEDURE_ACTION[form.procedure]}
+                {procedureAction(form.procedure, form.hospital ?? null)}
               </Text>
             </View>
           ) : null}
@@ -466,7 +534,7 @@ export function PrepareEvacuationScreen({
           title="Final step"
           message={
             atRap
-              ? 'Saving completes this record with the decision to continue treatment at the RAP. The record becomes read only.'
+              ? `Saving completes this record with the decision to continue treatment at the ${staysAt}. The record becomes read only.`
               : 'Saving completes the evacuation record. The casualty shows as Handed over and the record becomes read only.'
           }
         />
@@ -532,6 +600,9 @@ const styles = StyleSheet.create({
   patientMeta: { ...typography.caption, color: colors.textSecondary },
 
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
+  // Narrow (portrait / phone): one field per row. Without a width a field
+  // in the wrapping row shrinks to its content and typed values vanish.
+  full: { width: '100%' },
   half: { flexBasis: '45%', flexGrow: 1, minWidth: 0 },
   hint: { ...typography.helper, color: colors.textSecondary },
   error: { ...typography.helper, fontWeight: '700', color: colors.error },
@@ -576,6 +647,35 @@ const styles = StyleSheet.create({
   selectedLabel: { ...typography.caption, color: colors.textSecondary },
   selectedValue: { fontSize: 18, fontWeight: '700', color: colors.primary },
   modeMeaning: { ...typography.body, color: colors.textSecondary },
+
+  nested: {
+    gap: spacing.md,
+    marginBottom: spacing.sm,
+    marginLeft: spacing.xl,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderLeftWidth: 4,
+    borderLeftColor: colors.primary,
+    backgroundColor: '#F7F9FC',
+  },
+  nestedLabel: { ...typography.label, color: colors.textPrimary },
+  hospitals: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  hospital: {
+    flexGrow: 1,
+    flexBasis: 160,
+    minHeight: 56,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.background,
+  },
+  hospitalOn: { borderColor: colors.primary, backgroundColor: colors.primary },
+  hospitalCode: { fontSize: 18, fontWeight: '800', color: colors.textPrimary },
+  hospitalName: { ...typography.caption, color: colors.textSecondary },
+  hospitalTextOn: { color: colors.onPrimary },
 
   actions: { gap: spacing.md },
   actionsWide: { flexDirection: 'row' },

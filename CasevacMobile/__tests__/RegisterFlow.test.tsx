@@ -317,6 +317,14 @@ test('assessment (4+5) → Save & Continue → interventions & triage (6+7) → 
   await press(tree, '1. Massive bleeding control performed?: Yes');
   await press(tree, 'Tourniquet');
   expect(allText(tree)).toContain('Tourniquet — time of application');
+  // "+" adds another tourniquet, each with its own time; ✕ takes it away.
+  await press(tree, 'Add tourniquet');
+  text = allText(tree);
+  expect(text).toContain('Tourniquet 1 — time of application');
+  expect(text).toContain('Tourniquet 2 — time of application');
+  await press(tree, 'Remove Tourniquet 2 — time of application');
+  expect(allText(tree)).not.toContain('Tourniquet 2');
+  await press(tree, 'Add tourniquet');
   await press(tree, '2. Airway intervention performed?: Yes');
   await press(tree, '5. O₂ administered?: N/A');
 
@@ -329,6 +337,9 @@ test('assessment (4+5) → Save & Continue → interventions & triage (6+7) → 
   expect(text).toContain('Interventions & Triage');
 
   await type(tree, 'Medicine 1 name', 'Morphine');
+  // The same medicine given again: "+" adds another time.
+  await press(tree, 'Add time');
+  expect(allText(tree)).toContain('Medicine 1 — dose 2 time given');
   await press(tree, 'Add another medicine');
   await type(tree, 'Medicine 2 name', 'Inj TT');
 
@@ -424,6 +435,11 @@ test('handover (8) → prepare evacuation (9): search the officer, save both —
     'Search and select the officer receiving the casualty.',
   );
   expect(text).toContain('Select the next course of action.');
+  // Next course of action follows the unit logged in at (RAP here).
+  expect(text).toContain('Current Medical Unit:');
+  expect(text).toContain('Continue Treatment at RAP');
+  expect(text).not.toContain('Continue Treatment at ADS');
+  expect(text).not.toContain('MOS');
 
   await press(tree, '2. ADS, Advanced Dressing Station');
   // Search by name (any part, any case) — medical officers listed first.
@@ -445,7 +461,7 @@ test('handover (8) → prepare evacuation (9): search the officer, save both —
     ).length,
   ).toBeGreaterThan(0);
 
-  await press(tree, 'Evacuate to Higher Medical Facility');
+  await press(tree, 'Evacuate to Next Higher Facility');
   await press(tree, 'Save & Continue');
 
   // Screen 9 — Prepare Evacuation. Condition starts from the latest triage.
@@ -505,7 +521,7 @@ test('handover (8) → prepare evacuation (9): search the officer, save both —
   expect(text).toContain('Handover');
   expect(text).toContain('ADS — Advanced Dressing Station');
   expect(text).toContain('Meera Iyer');
-  expect(text).toContain('Evacuate to Higher Medical Facility');
+  expect(text).toContain('Evacuate to Next Higher Facility');
   expect(text).toContain('Evacuation Procedure');
   expect(text).toContain('Prepare transfer to FSC');
   expect(text).toContain('Patient Condition During Evacuation');
@@ -531,7 +547,7 @@ test('handover (8) → prepare evacuation (9): search the officer, save both —
   expect(text).toContain('Not yet sent to next team');
   expect(text).not.toContain('In transit · not handed over');
   expect(text).toContain(
-    'Handed over at ADS to Maj Meera Iyer (MED-00032) · Evacuate to Higher Medical Facility',
+    'Handed over at ADS to Maj Meera Iyer (MED-00032) · Evacuate to Next Higher Facility',
   );
 
   // The next handover pre-selects the place used last on this tablet.
@@ -550,14 +566,31 @@ test('handover: search by personnel ID, enter an officer by hand, and "Other" ne
   const tree = await openHome();
   await reachHandover(tree);
 
+  // Before typing: the tablet's medical officers are listed to pick from;
+  // medics appear only when searched for.
+  let listed = allText(tree);
+  expect(listed).toContain('Medical officers on this tablet');
+  expect(listed).toContain('Meera Iyer');
+  expect(listed).not.toContain('Ravi Kumar');
+  expect(
+    tree.root.findAll(
+      n =>
+        n.props.accessibilityLabel === 'Select Maj Meera Iyer, MED-00032' &&
+        typeof n.props.onPress === 'function',
+    ).length,
+  ).toBeGreaterThan(0);
+
   await type(tree, 'Search officer by name or ID', 'med-00031');
+  listed = allText(tree);
+  expect(listed).not.toContain('Medical officers on this tablet');
+  expect(listed).not.toContain('Meera Iyer');
   expect(allText(tree)).toContain('Hav Ravi Kumar');
   await type(tree, 'Search officer by name or ID', 'nobody');
   expect(allText(tree)).toContain('No officer matches “nobody”.');
 
   await press(tree, 'Officer not in list — enter details');
   await press(tree, '3. FSC, Forward Surgical Centre');
-  await press(tree, 'Other (specify)');
+  await press(tree, 'Other (Specify)');
   await press(tree, 'Save & Continue');
   let text = allText(tree);
   expect(text).toContain('Enter the receiving officer’s name.');
@@ -597,7 +630,7 @@ test('an older, separately saved "Interventions & triage" entry still opens the 
   const a = validateAssessment({
     ...EMPTY_ASSESSMENT,
     conscious: 'NO',
-    mechanisms: ['Burn'],
+    mechanisms: ['Heat / Fire Burn'],
   });
   const i = validateInterventions({
     ...emptyInterventions('BLACK'),

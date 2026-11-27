@@ -59,7 +59,9 @@ import {
   type InterventionsForm,
   type InterventionsRecord,
   type InterventionsStore,
-  type MedicationRow,
+  type MedicationFormRow,
+  medicationTimes,
+  tourniquetTimesOf,
 } from '../services/evacuation/interventions';
 import type { RhFactor } from '../services/identity/types';
 import { colors, layout, radius, spacing, typography } from '../theme/tokens';
@@ -87,6 +89,30 @@ const RH_SIGN: Record<RhFactor, string> = {
   POSITIVE: '+',
   NEGATIVE: '−',
 };
+
+/** "+ Add …": adds one more of the item above it. */
+function AddButton({
+  title,
+  hint,
+  onPress,
+}: {
+  title: string;
+  hint: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityHint={hint}
+      style={({ pressed }) => [styles.add, pressed && styles.pressed]}
+    >
+      <Icon name="plus" size={18} color={colors.primary} />
+      <Text style={styles.addText}>{title}</Text>
+    </Pressable>
+  );
+}
 
 export function InterventionsScreen({
   patient,
@@ -152,7 +178,7 @@ export function InterventionsScreen({
       medicationRows: undefined,
     }));
   };
-  const setMedication = (index: number, patch: Partial<MedicationRow>) => {
+  const setMedication = (index: number, patch: Partial<MedicationFormRow>) => {
     setForm(prev => ({
       ...prev,
       medications: prev.medications.map((m, i) =>
@@ -174,6 +200,25 @@ export function InterventionsScreen({
     setForm(prev => ({
       ...prev,
       medications: prev.medications.filter((_, i) => i !== index),
+    }));
+  /** Time slots of one medicine: change, add (+) or remove one. */
+  const setMedicationTimes = (
+    index: number,
+    change: (times: (string | null)[]) => (string | null)[],
+  ) =>
+    setForm(prev => ({
+      ...prev,
+      medications: prev.medications.map((m, i) =>
+        i === index ? { ...m, times: change(medicationTimes(m)) } : m,
+      ),
+    }));
+  /** One slot per tourniquet: change, add (+) or remove one. */
+  const setTourniquetTimes = (
+    change: (times: (string | null)[]) => (string | null)[],
+  ) =>
+    setForm(prev => ({
+      ...prev,
+      tourniquetTimes: change(tourniquetTimesOf(prev)),
     }));
   const toggleSection = (key: SectionKey) =>
     setOpen(prev => ({ ...prev, [key]: !prev[key] }));
@@ -225,6 +270,7 @@ export function InterventionsScreen({
       : `${patient.bloodGroup}${RH_SIGN[patient.rhFactor]}`;
   const bleeding = form.bleedingControl === 'YES';
   const tourniquet = bleeding && form.bleedingMethods.includes('Tourniquet');
+  const tourniquetTimes = tourniquetTimesOf(form);
   const retriaged =
     assessment.status !== null &&
     form.triage !== null &&
@@ -233,7 +279,8 @@ export function InterventionsScreen({
     Object.entries(errors).filter(
       ([key, v]) => key !== 'medicationRows' && Boolean(v),
     ).length + Object.keys(errors.medicationRows ?? {}).length;
-  const half = wide ? styles.half : undefined;
+  const half = wide ? styles.half : styles.full;
+  const slot = wide ? styles.slotWide : styles.full;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -323,11 +370,36 @@ export function InterventionsScreen({
                 />
               ) : null}
               {tourniquet ? (
-                <View style={half}>
-                  <TimeField
-                    label="Tourniquet — time of application"
-                    value={form.tourniquetTime}
-                    onChange={v => set('tourniquetTime', v)}
+                <View style={styles.slots}>
+                  {tourniquetTimes.map((t, n) => (
+                    <View key={n} style={slot}>
+                      <TimeField
+                        label={
+                          tourniquetTimes.length > 1
+                            ? `Tourniquet ${n + 1} — time of application`
+                            : 'Tourniquet — time of application'
+                        }
+                        value={t}
+                        onChange={v =>
+                          setTourniquetTimes(all =>
+                            all.map((x, k) => (k === n ? v : x)),
+                          )
+                        }
+                        onRemove={
+                          tourniquetTimes.length > 1
+                            ? () =>
+                                setTourniquetTimes(all =>
+                                  all.filter((_, k) => k !== n),
+                                )
+                            : undefined
+                        }
+                      />
+                    </View>
+                  ))}
+                  <AddButton
+                    title="Add tourniquet"
+                    hint="Another tourniquet was applied"
+                    onPress={() => setTourniquetTimes(all => [...all, null])}
                   />
                 </View>
               ) : null}
@@ -416,13 +488,40 @@ export function InterventionsScreen({
                         maxLength={40}
                       />
                     </View>
-                    <View style={half}>
-                      <TimeField
-                        label={`Medicine ${i + 1} time given`}
-                        value={m.time}
-                        onChange={v => setMedication(i, { time: v })}
-                      />
-                    </View>
+                  </View>
+                  <View style={styles.slots}>
+                    {medicationTimes(m).map((t, n, all) => (
+                      <View key={n} style={slot}>
+                        <TimeField
+                          label={
+                            all.length > 1
+                              ? `Medicine ${i + 1} — dose ${n + 1} time given`
+                              : `Medicine ${i + 1} time given`
+                          }
+                          value={t}
+                          onChange={v =>
+                            setMedicationTimes(i, times =>
+                              times.map((x, k) => (k === n ? v : x)),
+                            )
+                          }
+                          onRemove={
+                            all.length > 1
+                              ? () =>
+                                  setMedicationTimes(i, times =>
+                                    times.filter((_, k) => k !== n),
+                                  )
+                              : undefined
+                          }
+                        />
+                      </View>
+                    ))}
+                    <AddButton
+                      title="Add time"
+                      hint={`Medicine ${i + 1} was given again`}
+                      onPress={() =>
+                        setMedicationTimes(i, times => [...times, null])
+                      }
+                    />
                   </View>
                 </View>
               ))}
@@ -570,6 +669,9 @@ const styles = StyleSheet.create({
   bloodText: { ...typography.label, fontWeight: '800', color: colors.error },
 
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
+  // Narrow (portrait / phone): one field per row. Without a width a field
+  // in the wrapping row shrinks to its content and typed values vanish.
+  full: { width: '100%' },
   half: { flexBasis: '45%', flexGrow: 1, minWidth: 0 },
   nested: {
     gap: spacing.md,
@@ -602,6 +704,23 @@ const styles = StyleSheet.create({
   },
   optionTextOn: { color: colors.onPrimary, fontWeight: '700' },
 
+  slots: { gap: spacing.sm },
+  // A time slot in a list: half the row on a tablet, full width on a phone.
+  slotWide: { width: '50%' },
+  add: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.primary,
+    backgroundColor: colors.background,
+  },
+  addText: { ...typography.caption, fontWeight: '700', color: colors.primary },
   medRow: {
     gap: spacing.sm,
     paddingBottom: spacing.md,

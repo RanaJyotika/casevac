@@ -12,11 +12,19 @@
     "issuer:keygen": "node scripts/generate-qr-issuer-key.mjs",
     "transfer:keygen": "node scripts/generate-transfer-key.mjs",
     "mobile:provision": "tsx --env-file-if-exists=.env.local scripts/provision-mobile-demo.ts",
-    "demo:patients": "tsx --env-file-if-exists=.env.local scripts/seed-demo-patients.ts"
+    "demo:patients": "tsx --env-file-if-exists=.env.local scripts/seed-demo-patients.ts",
+    "db:setup": "node --env-file-if-exists=.env.local scripts/db-setup.mjs",
+    "db:migrate": "node --env-file-if-exists=.env.local scripts/db-migrate.mjs",
+    "db:import": "tsx --env-file-if-exists=.env.local scripts/db-import.ts",
+    "test:pg": "vitest run --config vitest.pg.config.mts",
+    "card:keygen": "node scripts/generate-card-keys.mjs",
+    "card:writer": "tsx scripts/card-writer/main.ts"
   },
   "dependencies": {
+    "koffi": "^2.16.4",
     "lucide-react": "^1.72.0",
     "next": "16.4.6",
+    "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0"
@@ -24,6 +32,7 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^24.19.2",
+    "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",

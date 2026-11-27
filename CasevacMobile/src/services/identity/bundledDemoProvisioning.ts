@@ -255,6 +255,12 @@ export class StaticIdentityDirectory implements IdentityDirectory {
       )
       .slice(0, limit);
   }
+  async listMedicalOfficers(limit = 20) {
+    const all = (this.data.staff ?? [])
+      .filter(s => s.role === 'MEDICAL_OFFICER')
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+    return { officers: all.slice(0, limit), total: all.length };
+  }
   async staffCount() {
     return this.data.staff?.length ?? 0;
   }

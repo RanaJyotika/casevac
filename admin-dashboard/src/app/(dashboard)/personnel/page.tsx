@@ -80,7 +80,7 @@ export default async function PersonnelPage({ searchParams }: PageProps<"/person
             <label htmlFor="category" className="text-[13px] font-medium">Type</label>
             <select id="category" name="category" defaultValue={category} className={selectClass}>
               <option value="">All types</option>
-              {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+              {Object.entries(CATEGORY_LABELS).map(([value, label]) => ( 
                 <option key={value} value={value}>{label}</option>
               ))}
             </select>

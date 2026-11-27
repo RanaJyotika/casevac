@@ -18,7 +18,7 @@
  * Screens that do not exist yet (evacuation record, handover, sync) explain
  * that when opened — nothing pretends to work.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 import {
   AlertCards,
@@ -38,10 +38,9 @@ import {
   SnapshotTiles,
   TriageDonut,
 } from '../components';
-import {
-  loadDashboardData,
-  type DashboardData,
-} from '../services/dashboard/localDashboard';
+import { useLiveDashboard } from '../services/dashboard/useLiveDashboard';
+import type { SyncOutcome } from '../services/sync/syncEngine';
+import { useAutoSync } from '../services/sync/useAutoSync';
 import { useServerStatus } from '../services/connectivity/useServerStatus';
 import {
   activeEvacuationsBy,
@@ -57,6 +56,7 @@ import type { IdentityDirectory } from '../services/identity/types';
 import type { FieldLink } from '../services/patients/fieldRegistry';
 import { colors, radius, spacing } from '../theme/tokens';
 import type { Clinician } from '../types';
+import { formatTime } from '../utils/format';
 
 interface HomeScreenProps {
   clinician: Clinician;
@@ -82,6 +82,24 @@ const ACTIVE_ROWS = 4;
 type SnapshotScope = 'mine' | 'tablet';
 const RECENT_ROWS = 5;
 
+/** What a sync run did, in a sentence or two for the medic. */
+export function syncSummary(outcome: SyncOutcome): string {
+  if (outcome.status !== 'SYNCED') {
+    return outcome.message;
+  }
+  const parts = [
+    `${outcome.sent} ${outcome.sent === 1 ? 'record' : 'records'} sent`,
+  ];
+  if (outcome.received > 0) {
+    parts.push(`${outcome.received} received from other tablets`);
+  }
+  const refused =
+    outcome.rejected > 0
+      ? ` ${outcome.rejected} refused by the server — kept on this tablet for review.`
+      : '';
+  return `${parts.join(', ')}.${refused}`;
+}
+
 const comingNext = (title: string, what: string) =>
   Alert.alert(
     `${title} — coming next`,
@@ -102,29 +120,23 @@ export function HomeScreen({
   const { width } = useWindowDimensions();
   const twoColumns = width - spacing.lg * 2 >= TWO_COLUMN_MIN;
 
-  const [data, setData] = useState<DashboardData | null>(null);
+  // Reloads every minute and on returning to the app; the clock ticks so
+  // time-based alerts stay current. All from this tablet — works offline.
+  const { data, now, reload } = useLiveDashboard();
   const serverStatus = useServerStatus();
+  // While the base server is reachable, send saved records and fetch other
+  // tablets' — then refresh the figures (queued count, last sync).
+  const { syncNow } = useAutoSync(
+    serverStatus === 'online',
+    clinician.station ?? 'RAP',
+    reload,
+  );
   const [scope, setScope] = useState<SnapshotScope>('tablet');
   const identityDirectory = useMemo(
     () => directory ?? getActiveIdentityDirectory(),
     [directory],
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    loadDashboardData()
-      .then(result => {
-        if (!cancelled) {
-          setData(result);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const now = data ? new Date(data.loadedAt).getTime() : Date.now();
   const mine = useMemo(
     () => (data ? recordsBy(data.casualties, clinician.id) : []),
     [data, clinician.id],
@@ -149,10 +161,14 @@ export function HomeScreen({
 
   const onAlertAction = (alert: HomeAlert) => {
     if (alert.id === 'unsynced') {
-      Alert.alert(
-        'Sync not available yet',
-        'Sync with the base server is built in a later phase. All records stay saved on this tablet.',
-      );
+      syncNow()
+        .then(outcome =>
+          Alert.alert(
+            outcome.status === 'SYNCED' ? 'Sync complete' : 'Not synced',
+            syncSummary(outcome),
+          ),
+        )
+        .catch(() => undefined);
     } else if (alert.id === 'reassess') {
       comingNext('Reassessment', 'The reassessment screen');
     } else {
@@ -230,9 +246,9 @@ export function HomeScreen({
   const snapshotCard = stats ? (
     <Card
       title="Operational Snapshot"
-      subtitle={
+      subtitle={`${
         scope === 'mine' ? 'Recorded by you' : 'Local records on this tablet'
-      }
+      }${data ? ` · updated ${formatTime(data.loadedAt)}` : ''}`}
       right={
         <PillToggle<SnapshotScope>
           label="Snapshot scope"

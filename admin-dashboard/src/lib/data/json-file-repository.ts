@@ -15,6 +15,7 @@ import type {
   IdentityCredential,
   MedicalTeam,
   MobileLoginAccount,
+  NfcCard,
   PersonRecord,
   SequenceKey,
 } from "../domain/types";
@@ -29,6 +30,7 @@ export function emptySnapshot(): DatabaseSnapshot {
     teams: [],
     mobileAccounts: [],
     adminPasskeys: [],
+    nfcCards: [],
     auditLog: [],
   };
 }
@@ -84,6 +86,13 @@ class SnapshotStore implements RepositoryWriter {
   }
   async listAuditEvents(limit: number) {
     return clone(this.db.auditLog.slice(-limit).reverse());
+  }
+  async listNfcCards() {
+    return clone(this.db.nfcCards);
+  }
+  async getNfcCard(id: string) {
+    const found = this.db.nfcCards.find(c => c.id === id);
+    return found ? clone(found) : null;
   }
 
   async nextSequence(key: SequenceKey) {
@@ -148,6 +157,22 @@ class SnapshotStore implements RepositoryWriter {
   }
   async updateAdminPasskey(passkey: AdminPasskey) {
     replaceById(this.db.adminPasskeys, passkey, "passkey");
+  }
+  async insertNfcCard(card: NfcCard) {
+    if (this.db.nfcCards.some(c => c.id === card.id)) throw new Error("Duplicate NFC card ID");
+    if (card.status === "ACTIVE" && this.db.nfcCards.some(c => c.status === "ACTIVE" && (c.uid === card.uid || c.personId === card.personId))) {
+      throw new Error("Only one active NFC card per UID and per person");
+    }
+    this.db.nfcCards.push(clone(card));
+  }
+  async updateNfcCard(card: NfcCard) {
+    if (
+      card.status === "ACTIVE" &&
+      this.db.nfcCards.some(c => c.id !== card.id && c.status === "ACTIVE" && (c.uid === card.uid || c.personId === card.personId))
+    ) {
+      throw new Error("Only one active NFC card per UID and per person");
+    }
+    replaceById(this.db.nfcCards, card, "NFC card");
   }
   async appendAudit(event: AuditEvent) {
     this.db.auditLog.push(clone(event));
@@ -237,6 +262,8 @@ export class JsonFileRepository implements CasevacRepository {
   async findMobileAccountByUserId(userId: string) { return (await this.view()).findMobileAccountByUserId(userId); }
   async listAdminPasskeys(adminId: string) { return (await this.view()).listAdminPasskeys(adminId); }
   async listAuditEvents(limit: number) { return (await this.view()).listAuditEvents(limit); }
+  async listNfcCards() { return (await this.view()).listNfcCards(); }
+  async getNfcCard(id: string) { return (await this.view()).getNfcCard(id); }
 
   async transaction<T>(work: (tx: RepositoryWriter) => Promise<T>): Promise<T> {
     return withLock(this.filePath, async () => {

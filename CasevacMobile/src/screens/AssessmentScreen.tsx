@@ -39,13 +39,19 @@ import {
   TriagePill,
 } from '../components';
 import { FormSection } from '../components/formParts';
-import { DateField, TimeField } from '../components/pickers';
+import { MechanismPicker } from '../components/MechanismPicker';
+import { DateTimeField } from '../components/pickers';
 import {
   EMPTY_ASSESSMENT,
   MARCH_ITEMS,
-  MOI_OPTIONS,
+  MOI_OTHER,
+  MOI_UNKNOWN,
+  TEMP_UNITS,
+  formTempUnit,
   getAssessmentStore,
+  toggleMechanismIn,
   validateAssessment,
+  type TempUnit,
   type AssessmentErrors,
   type AssessmentForm,
   type AssessmentStore,
@@ -123,6 +129,51 @@ const SE_OPTIONS: { value: SystemicExam; label: string; hint: string }[] = [
 
 function Unit({ text }: { text: string }) {
   return <Text style={styles.unit}>{text}</Text>;
+}
+
+/**
+ * °F / °C inside the Temp field. It names the unit of the number typed; it
+ * does not convert it (a reading typed in the wrong unit is fixed by
+ * switching the unit, not by retyping).
+ */
+function TempUnitToggle({
+  value,
+  onChange,
+}: {
+  value: TempUnit;
+  onChange: (unit: TempUnit) => void;
+}) {
+  return (
+    <View
+      style={styles.unitToggle}
+      accessibilityRole="radiogroup"
+      accessibilityLabel="Temperature unit"
+    >
+      {TEMP_UNITS.map(unit => {
+        const selected = value === unit;
+        return (
+          <Pressable
+            key={unit}
+            onPress={() => onChange(unit)}
+            accessibilityRole="radio"
+            accessibilityLabel={unit === 'F' ? 'Fahrenheit' : 'Celsius'}
+            accessibilityState={{ selected }}
+            hitSlop={4}
+            style={[styles.unitOption, selected && styles.unitOptionOn]}
+          >
+            <Text
+              style={[
+                styles.unitOptionText,
+                selected && styles.unitOptionTextOn,
+              ]}
+            >
+              °{unit}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
 }
 
 function Checkbox({
@@ -211,11 +262,12 @@ export function AssessmentScreen({
   const toggleMechanism = (option: Mechanism) => {
     setForm(prev => ({
       ...prev,
-      mechanisms: prev.mechanisms.includes(option)
-        ? prev.mechanisms.filter(m => m !== option)
-        : [...prev.mechanisms, option],
+      mechanisms: toggleMechanismIn(prev.mechanisms, option),
     }));
-    if (option === 'Other' && errors.mechanismOther) {
+    if (
+      (option === MOI_OTHER || option === MOI_UNKNOWN) &&
+      errors.mechanismOther
+    ) {
       setErrors(prev => ({ ...prev, mechanismOther: undefined }));
     }
   };
@@ -262,9 +314,10 @@ export function AssessmentScreen({
     patient.bloodGroup === 'UNKNOWN'
       ? 'Blood group unknown'
       : `${patient.bloodGroup}${RH_SIGN[patient.rhFactor]}`;
+  const tempUnit = formTempUnit(form);
   const errorCount = Object.values(errors).filter(Boolean).length;
-  const half = wide ? styles.half : undefined;
-  const third = wide ? styles.third : undefined;
+  const half = wide ? styles.half : styles.full;
+  const third = wide ? styles.third : styles.full;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -352,31 +405,21 @@ export function AssessmentScreen({
             >
               <View style={styles.grid}>
                 <View style={half}>
-                  <DateField
-                    label="1. Date of occurrence"
-                    value={form.occurredDate}
-                    onChange={v => set('occurredDate', v)}
+                  <DateTimeField
+                    label="1. Date and time of injury"
+                    date={form.occurredDate}
+                    time={form.occurredTime}
+                    onChange={(date, time) => {
+                      set('occurredDate', date);
+                      set('occurredTime', time);
+                    }}
                     maximumDate={new Date()}
                     error={errors.occurredDate}
                   />
                 </View>
                 <View style={half}>
-                  <TimeField
-                    label="Time of occurrence"
-                    value={form.occurredTime}
-                    onChange={v => set('occurredTime', v)}
-                  />
-                </View>
-                <View style={half}>
-                  <TimeField
-                    label="2. Time of injury"
-                    value={form.injuryTime}
-                    onChange={v => set('injuryTime', v)}
-                  />
-                </View>
-                <View style={half}>
                   <FormField
-                    label="4. Number of injuries"
+                    label="2. Number of injuries"
                     value={form.injuryCount}
                     onChangeText={v =>
                       set('injuryCount', v.replace(/[^0-9]/g, ''))
@@ -389,60 +432,19 @@ export function AssessmentScreen({
                 </View>
               </View>
 
-              <View style={styles.choice}>
-                <Text style={styles.choiceLabel}>
-                  3. Mechanism of injury (MOI)
-                </Text>
-                <Text style={styles.hint}>Select all that apply.</Text>
-                <View style={styles.wrap}>
-                  {MOI_OPTIONS.map(option => {
-                    const selected = form.mechanisms.includes(option);
-                    return (
-                      <Pressable
-                        key={option}
-                        onPress={() => toggleMechanism(option)}
-                        accessibilityRole="checkbox"
-                        accessibilityLabel={option}
-                        accessibilityState={{ checked: selected }}
-                        style={({ pressed }) => [
-                          styles.option,
-                          selected && styles.optionOn,
-                          pressed && !selected && styles.pressed,
-                        ]}
-                      >
-                        {selected ? (
-                          <Icon
-                            name="check"
-                            size={16}
-                            color={colors.onPrimary}
-                          />
-                        ) : null}
-                        <Text
-                          style={[
-                            styles.optionText,
-                            selected && styles.optionTextOn,
-                          ]}
-                        >
-                          {option}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                {form.mechanisms.includes('Other') ? (
-                  <FormField
-                    label="Describe the mechanism"
-                    value={form.mechanismOther}
-                    onChangeText={v => set('mechanismOther', v)}
-                    maxLength={120}
-                    error={errors.mechanismOther}
-                  />
-                ) : null}
-              </View>
+              <MechanismPicker
+                selected={form.mechanisms}
+                onToggle={toggleMechanism}
+                other={form.mechanismOther}
+                onOtherChange={v => set('mechanismOther', v)}
+                otherError={errors.mechanismOther}
+                unknownDetails={form.mechanismUnknownDetails}
+                onUnknownDetailsChange={v => set('mechanismUnknownDetails', v)}
+              />
 
               <View style={styles.choice}>
                 <Text style={styles.choiceLabel}>
-                  5. Initial casualty status
+                  4. Initial casualty status
                 </Text>
                 <View style={styles.wrap}>
                   {(
@@ -492,7 +494,7 @@ export function AssessmentScreen({
                 ))}
               </View>
               <FormField
-                label="6. Additional injury"
+                label="5. Additional injury"
                 value={form.additionalInjury}
                 onChangeText={v => set('additionalInjury', v)}
                 placeholder="Describe any other injury"
@@ -532,11 +534,32 @@ export function AssessmentScreen({
                   />
                 </View>
                 <View style={third}>
-                  <Text style={styles.choiceLabel}>3. BP</Text>
+                  <FormField
+                    label="3. Temp"
+                    value={form.temp}
+                    onChangeText={v => set('temp', v.replace(/[^0-9.,]/g, ''))}
+                    keyboardType="decimal-pad"
+                    maxLength={5}
+                    placeholder={tempUnit === 'F' ? 'e.g. 98.6' : 'e.g. 37.0'}
+                    trailing={
+                      <TempUnitToggle
+                        value={tempUnit}
+                        onChange={unit => {
+                          set('tempUnit', unit);
+                          // The accepted range changed with the unit.
+                          setErrors(prev => ({ ...prev, temp: undefined }));
+                        }}
+                      />
+                    }
+                    error={errors.temp}
+                  />
+                </View>
+                {/* Next row: BP and SpO₂, equal widths. */}
+                <View style={half}>
                   <View style={styles.bp}>
                     <View style={styles.flex}>
                       <FormField
-                        label="Systolic"
+                        label="4. BP (Systolic)"
                         value={form.bpSys}
                         onChangeText={v =>
                           set('bpSys', v.replace(/[^0-9]/g, ''))
@@ -565,26 +588,15 @@ export function AssessmentScreen({
                     </Text>
                   ) : null}
                 </View>
-                <View style={third}>
+                <View style={half}>
                   <FormField
-                    label="4. SpO₂"
+                    label="5. SpO₂"
                     value={form.spo2}
                     onChangeText={v => set('spo2', v.replace(/[^0-9]/g, ''))}
                     keyboardType="number-pad"
                     maxLength={3}
                     trailing={<Unit text="%" />}
                     error={errors.spo2}
-                  />
-                </View>
-                <View style={third}>
-                  <FormField
-                    label="5. Temp"
-                    value={form.temp}
-                    onChangeText={v => set('temp', v.replace(/[^0-9.,]/g, ''))}
-                    keyboardType="decimal-pad"
-                    maxLength={5}
-                    trailing={<Unit text="°C" />}
-                    error={errors.temp}
                   />
                 </View>
               </View>
@@ -782,30 +794,15 @@ const styles = StyleSheet.create({
   heading: { ...typography.sectionTitle, color: colors.textMuted },
 
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
+  // Narrow (portrait / phone): one field per row. Without a width a field
+  // in the wrapping row shrinks to its content and typed values vanish.
+  full: { width: '100%' },
   half: { flexBasis: '45%', flexGrow: 1, minWidth: 0 },
   third: { flexBasis: '30%', flexGrow: 1, minWidth: 0 },
 
   choice: { gap: spacing.sm },
   choiceLabel: { ...typography.label, color: colors.textPrimary },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  option: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.background,
-  },
-  optionOn: { borderColor: colors.primary, backgroundColor: colors.primary },
-  optionText: {
-    ...typography.caption,
-    fontWeight: '600',
-    color: colors.textPrimary,
-  },
-  optionTextOn: { color: colors.onPrimary, fontWeight: '700' },
   status: {
     minHeight: 48,
     justifyContent: 'center',
@@ -907,10 +904,33 @@ const styles = StyleSheet.create({
 
   unit: {
     ...typography.caption,
+    flexShrink: 0,
     fontWeight: '600',
     color: colors.textSecondary,
     paddingHorizontal: spacing.md,
   },
+  unitToggle: {
+    flexDirection: 'row',
+    gap: 2,
+    padding: 2,
+    marginRight: 4,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surface,
+  },
+  unitOption: {
+    minWidth: 40,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm - 1,
+  },
+  unitOptionOn: { backgroundColor: colors.primary },
+  unitOptionText: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  unitOptionTextOn: { color: colors.onPrimary },
   bp: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
   slash: { fontSize: 24, lineHeight: 52, color: colors.textSecondary },
 

@@ -235,20 +235,58 @@ export type AuditAction =
   | "MOBILE_LOGIN_ONLINE"
   | "MOBILE_LOGIN_FAILED"
   | "MOBILE_LOGIN_PASSWORD_VIEWED"
-  | "ADMIN_PASSKEY_REGISTERED";
+  | "MOBILE_DEVICE_REGISTERED"
+  | "ADMIN_PASSKEY_REGISTERED"
+  | "NFC_CARD_ISSUE_STARTED"
+  | "NFC_CARD_ISSUED"
+  | "NFC_CARD_REPLACED"
+  | "NFC_CARD_REVOKED";
 
 export interface AuditEvent {
   id: string;
   at: string;
   actorId: string;
   action: AuditAction;
-  entityType: "PERSON" | "CREDENTIAL" | "TEAM" | "SYSTEM" | "MOBILE_LOGIN";
+  entityType: "PERSON" | "CREDENTIAL" | "TEAM" | "SYSTEM" | "MOBILE_LOGIN" | "NFC_CARD";
   entityId: string | null;
   /** Short, non-sensitive description (IDs only; no medical details). */
   summary: string;
 }
 
 export type SequenceKey = PersonCategory | "TEAM";
+
+/**
+ * A MIFARE DESFire EV3 patient card written at the issuing desk. It carries
+ * the soldier's ACTIVE signed credential (the same text as the QR) and an
+ * empty record log that tablets append to.
+ *
+ *   PENDING  — keys handed to the card writer, write not yet confirmed
+ *   ACTIVE   — written and verified; the soldier's current card
+ *   REPLACED — superseded by a newer card for the same soldier
+ *   REVOKED  — withdrawn (lost, damaged); tablets refuse it
+ */
+export type NfcCardStatus = "PENDING" | "ACTIVE" | "REPLACED" | "REVOKED";
+
+export interface NfcCard {
+  id: string;
+  /** 7-byte card UID, upper-case hex (14 characters). */
+  uid: string;
+  personId: string;
+  /** The credential written to the card's identity file. */
+  credentialId: string;
+  credentialVersion: number;
+  /** Master key version the card's keys were derived from. */
+  keyVersion: number;
+  status: NfcCardStatus;
+  preparedAt: string;
+  preparedBy: string;
+  issuedAt: string | null;
+  issuedBy: string | null;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  revocationReason: string | null;
+  replacedByCardId: string | null;
+}
 
 export interface DatabaseSnapshot {
   schemaVersion: 1;
@@ -260,6 +298,8 @@ export interface DatabaseSnapshot {
   mobileAccounts: MobileLoginAccount[];
   /** Added later; older files load with an empty list. */
   adminPasskeys: AdminPasskey[];
+  /** Added with NFC patient cards; older files load with an empty list. */
+  nfcCards: NfcCard[];
   auditLog: AuditEvent[];
 }
 

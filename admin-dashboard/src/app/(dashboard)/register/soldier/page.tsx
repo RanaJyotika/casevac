@@ -27,13 +27,16 @@ export default function RegisterSoldierPage() {
                 <span className="text-xs text-muted">Digitally signed credential; printable label</span>
               </label>
             </div>
-            <div className="flex items-start gap-3 rounded-md border border-line bg-canvas p-3 text-muted">
-              <input type="radio" id="method-nfc" name="method-display" disabled className="mt-1" />
+            <div className="flex items-start gap-3 rounded-md border border-line p-3">
+              <input type="checkbox" id="method-nfc" name="method-display" checked readOnly className="mt-1" />
               <label htmlFor="method-nfc" className="flex flex-col gap-0.5 text-sm">
                 <span className="flex items-center gap-2 font-semibold">
-                  RFID / NFC wristband <Badge>Unavailable</Badge>
+                  NFC patient card <Badge tone="info">After saving</Badge>
                 </span>
-                <span className="text-xs">Future hardware phase; will attach to the same patient identity.</span>
+                <span className="text-xs text-muted">
+                  Write a MIFARE DESFire card from the soldier&rsquo;s profile with the USB NFC writer. It carries the same
+                  signed credential as the QR, plus the record log medic tablets add to offline.
+                </span>
               </label>
             </div>
           </Panel>

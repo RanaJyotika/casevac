@@ -12,7 +12,10 @@ import { useEffect, useRef, useState } from 'react';
 import { getDraft } from '../navigation/drafts';
 import { getPatientHistoryStore } from '../patients/historyStore';
 import {
+  DEFAULT_TEMP_UNIT,
+  LEGACY_MOI,
   MOI_OPTIONS,
+  MOI_OTHER,
   getAssessmentStore,
   summarise,
   toDateValue,
@@ -62,19 +65,31 @@ export function assessmentToForm(a: InitialAssessment): AssessmentForm {
     ? new Date(a.incident.occurredAt)
     : null;
   const known = new Set<string>(MOI_OPTIONS);
-  const mechanisms = a.incident.mechanisms.filter(m => known.has(m));
-  const other = a.incident.mechanisms.filter(m => !known.has(m));
+  // Labels from earlier builds tick their current option where one matches
+  // exactly; anything else is kept, word for word, as the Other description.
+  const labels = a.incident.mechanisms.map(m => LEGACY_MOI[m] ?? m);
+  const mechanisms = [
+    ...new Set(labels.filter(m => known.has(m) && m !== MOI_OTHER)),
+  ];
+  const other = labels.filter(m => !known.has(m) || m === MOI_OTHER);
   const checked = new Set<MarchKey>(a.march.checked);
   return {
     conscious: a.conscious ? 'YES' : 'NO',
     occurredDate: occurred ? toDateValue(occurred) : null,
-    occurredTime: occurred ? toTimeValue(occurred) : null,
-    injuryTime: a.incident.injuryTime,
+    // One date and time of injury now. A record with only the old separate
+    // time of injury shows it here; one that differs from the time of
+    // occurrence is carried along unchanged.
+    occurredTime: occurred ? toTimeValue(occurred) : a.incident.injuryTime,
+    injuryTime:
+      occurred && a.incident.injuryTime !== toTimeValue(occurred)
+        ? a.incident.injuryTime
+        : null,
     mechanisms: [
       ...(mechanisms as Mechanism[]),
-      ...(other.length ? (['Other'] as Mechanism[]) : []),
+      ...(other.length ? [MOI_OTHER] : []),
     ],
     mechanismOther: other.join(', '),
+    mechanismUnknownDetails: a.incident.unknownDetails,
     injuryCount: num(a.incident.injuryCount),
     status: a.incident.status,
     march: {
@@ -90,7 +105,9 @@ export function assessmentToForm(a: InitialAssessment): AssessmentForm {
     bpSys: num(a.vitals.bpSys),
     bpDia: num(a.vitals.bpDia),
     spo2: num(a.vitals.spo2),
-    temp: num(a.vitals.temp),
+    // Reopens in the unit it was typed in.
+    temp: num(a.vitals.tempUnit === 'C' ? a.vitals.tempC : a.vitals.tempF),
+    tempUnit: a.vitals.tempUnit ?? DEFAULT_TEMP_UNIT,
     systemicExam: a.vitals.systemicExam,
     rs: a.vitals.rs,
     cvs: a.vitals.cvs,
@@ -111,14 +128,20 @@ export function interventionsToForm(r: InterventionsRecord): InterventionsForm {
       ...(other.length ? (['Other'] as BleedingMethod[]) : []),
     ],
     bleedingOther: other.join(', '),
-    tourniquetTime: r.interventions.tourniquetTime,
+    tourniquetTimes: r.interventions.tourniquetTimes.length
+      ? [...r.interventions.tourniquetTimes]
+      : [null],
     airway: yesNo(r.interventions.airway),
     breathing: yesNo(r.interventions.breathing),
     splinting: yesNo(r.interventions.splinting),
     oxygen: r.interventions.oxygen,
     medication: yesNo(r.interventions.medicationGiven),
     medications: r.interventions.medications.length
-      ? r.interventions.medications.map(m => ({ ...m }))
+      ? r.interventions.medications.map(m => ({
+          name: m.name,
+          dose: m.dose,
+          times: m.times.length ? [...m.times] : [null],
+        }))
       : r.interventions.medicationGiven
       ? [{ ...EMPTY_MEDICATION }]
       : [],
@@ -156,6 +179,8 @@ export function evacuationToForm(r: EvacuationRecord): EvacuationForm {
   const at = new Date(r.evacuatedAt);
   return {
     procedure: r.procedure,
+    hospital: r.hospital,
+    destinationNote: r.destinationNote,
     date: toDateValue(at),
     time: toTimeValue(at),
     assistedByMo: r.assistedByMo ? 'YES' : 'NO',

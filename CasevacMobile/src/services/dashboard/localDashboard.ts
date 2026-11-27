@@ -27,6 +27,8 @@ import {
   type HandoverRecord,
   type HandoverStore,
 } from '../evacuation/handover';
+import { collectLocalForms, countUnsynced } from '../sync/outbox';
+import { getSyncStateStore, type SyncStateStore } from '../sync/syncState';
 import type { CasualtySummary } from './dashboardStats';
 
 export interface SyncStatus {
@@ -146,6 +148,7 @@ export async function loadDashboardData(
     interventions?: InterventionsStore;
     handovers?: HandoverStore;
     evacuations?: EvacuationStore;
+    syncState?: Pick<SyncStateStore, 'load'>;
   } = {},
 ): Promise<DashboardData> {
   const [assessments, interventions, handovers, evacuations] =
@@ -161,10 +164,23 @@ export async function loadDashboardData(
     handovers,
     evacuations,
   );
+  // Queued = this tablet's forms whose latest content the server has not
+  // confirmed yet (records received from another tablet are theirs to send).
+  const [forms, syncState] = await Promise.all([
+    collectLocalForms({
+      assessments: { list: async () => assessments },
+      interventions: { list: async () => interventions },
+      handovers: { list: async () => handovers },
+      evacuations: { list: async () => evacuations },
+    }),
+    (stores.syncState ?? getSyncStateStore()).load(),
+  ]);
   return {
     casualties,
-    // Server sync is not built yet: every saved record stays queued here.
-    sync: { lastSyncedAt: null, queued: casualties.length },
+    sync: {
+      lastSyncedAt: syncState.lastSyncedAt,
+      queued: countUnsynced(syncState, forms),
+    },
     source: 'LOCAL',
     loadedAt: new Date().toISOString(),
   };

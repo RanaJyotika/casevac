@@ -21,9 +21,11 @@
 import { randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
 import { sealPassword } from "../crypto/login-vault";
 import { buildTransferKeyFile, type TransferKeyFile } from "../crypto/transfer-key";
+import { buildTabletCardKeys, type TabletCardKeysFile } from "../crypto/card-keys";
 import { getRepository, type RepositoryWriter } from "../data";
 import { newInternalId } from "../domain/ids";
 import { ROLE_DEFINITIONS } from "../domain/roles";
+import { registerDeviceAtSignIn, type DeviceStatus } from "../sync/sync-service";
 import {
   LOGIN_STATION_LABEL,
   isLoginStation,
@@ -249,6 +251,11 @@ export interface MobileProvisioning {
    * Null when not configured — tablets then cannot exchange records.
    */
   transferKey: TransferKeyFile | null;
+  /**
+   * NFC patient card read + append master keys (never keys 0 or 1). Null
+   * when not configured — tablets then cannot open patient cards.
+   */
+  cardKeys: TabletCardKeysFile | null;
 }
 
 export type MobileSignInResult =
@@ -258,6 +265,13 @@ export type MobileSignInResult =
       firstLogin: boolean;
       serverTime: string;
       provisioning: MobileProvisioning;
+      /**
+       * The tablet's sync registration, when it sent deviceId + devicePublicKey:
+       * REGISTERED / UPDATED = it may push and pull; KEY_MISMATCH / REVOKED /
+       * INVALID = it may not; SYNC_UNAVAILABLE = the server runs without
+       * PostgreSQL. Absent for older app versions.
+       */
+      device?: { deviceId: string; status: DeviceStatus };
     }
   | { ok: false; error: MobileSignInError; message: string };
 
@@ -279,6 +293,10 @@ export interface MobileSignInInput {
   device?: string;
   /** Offline sign-ins on this tablet since its last contact with the server. */
   offlineLogins?: OfflineLoginReport[];
+  /** The tablet's own UUID (lower-case), for sync. */
+  deviceId?: string;
+  /** The tablet's raw Ed25519 public key, base64url (43 chars), for sync. */
+  devicePublicKey?: string;
 }
 
 /* Simple per-user-ID throttle (in-process; good enough for a demo server). */
@@ -439,12 +457,26 @@ export async function mobileSignIn(input: MobileSignInInput): Promise<MobileSign
       message: `This user ID is issued for ${LOGIN_STATION_LABEL[outcome.issued]}. Select ${outcome.issued} as the login station, or ask your unit registrar to issue a login for this station.`,
     };
   }
+  const device = await registerDeviceAtSignIn(
+    { deviceId: input.deviceId, devicePublicKey: input.devicePublicKey },
+    { userId, unit: outcome.profile.unit },
+    cleanDevice(input.device),
+  );
   const provisioning: MobileProvisioning = {
     directory: await buildIdentityDirectory(),
     trustedKeys: buildTrustedIssuerKeys(),
     transferKey: buildTransferKeyFile(),
+    cardKeys: buildTabletCardKeys(),
   };
   await runTransaction({ id: userId, name: "Medic app" }, async (_tx, audit) => {
+    if (device?.status === "REGISTERED") {
+      await audit(
+        "MOBILE_DEVICE_REGISTERED",
+        "MOBILE_LOGIN",
+        outcome.profile.accountId,
+        `Registered tablet ${device.deviceId} for sync at ${userId}'s sign-in (unit ${outcome.profile.unit})`,
+      );
+    }
     await audit(
       "DIRECTORY_EXPORTED",
       "MOBILE_LOGIN",
@@ -459,6 +491,7 @@ export async function mobileSignIn(input: MobileSignInInput): Promise<MobileSign
     firstLogin: outcome.firstLogin,
     serverTime: nowIso(),
     provisioning,
+    ...(device ? { device } : {}),
   };
 }
 

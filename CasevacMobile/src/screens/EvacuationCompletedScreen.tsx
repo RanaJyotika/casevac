@@ -32,7 +32,7 @@ import {
 } from '../components';
 import {
   MODE_LABEL,
-  PROCEDURE_LABEL,
+  procedureLabel,
   getEvacuationStore,
   type EvacuationRecord,
   type EvacuationStore,
@@ -138,7 +138,10 @@ export function EvacuationCompletedScreen({
             {evacuation ? <TriagePill category={evacuation.condition} /> : null}
             {evacuation?.procedure ? (
               <StatusBadge
-                label={PROCEDURE_LABEL[evacuation.procedure]}
+                label={procedureLabel(
+                  evacuation.procedure,
+                  evacuation.hospital,
+                )}
                 tone="neutral"
               />
             ) : null}

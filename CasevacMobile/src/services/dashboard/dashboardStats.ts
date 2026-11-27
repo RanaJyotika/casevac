@@ -5,7 +5,7 @@
  * screen.
  */
 import type { EvacuationStage, TriageCategory } from '../../types';
-import { MOI_OPTIONS } from '../evacuation/assessment';
+import { MOI_GROUPS, mechanismGroup } from '../evacuation/assessment';
 
 /** The six Coys (companies; client example names — confirm with client). */
 export const COMPANIES = [
@@ -70,12 +70,16 @@ export interface CasualtySummary {
   mechanisms?: string[];
 }
 
-/** Injury rows, in the order of the assessment form, then the fallbacks. */
-export const INJURY_TYPES: readonly string[] = [...MOI_OPTIONS];
+/**
+ * Injury rows: one per mechanism group of the assessment form, in its order,
+ * then the fallbacks.
+ */
+export const INJURY_TYPES: readonly string[] = MOI_GROUPS.map(g => g.title);
+export const INJURY_UNKNOWN = 'Unknown';
 export const INJURY_NOT_RECORDED = 'Not recorded';
 
 export interface InjuryBreakdown {
-  /** A mechanism of injury, "Other" or "Not recorded". */
+  /** A mechanism group title, "Unknown" or "Not recorded". */
   injury: string;
   counts: TriageCounts;
   /** Casualties of this injury type not yet triaged. */
@@ -96,8 +100,9 @@ export interface DashboardStats {
   byTriage: TriageCounts;
   byCompany: CompanyBreakdown[];
   /**
-   * Casualties by type of injury (mechanism). A casualty with several
-   * mechanisms counts once in each; none recorded → "Not recorded".
+   * Casualties by type of injury (mechanism group). A casualty with
+   * mechanisms in several groups counts once in each; none recorded →
+   * "Not recorded".
    */
   byInjury: InjuryBreakdown[];
   byStage: Record<EvacuationStage, number>;
@@ -177,9 +182,12 @@ export function computeDashboardStats(
 export function injuryBreakdown(
   casualties: readonly CasualtySummary[],
 ): InjuryBreakdown[] {
-  const known = new Set(INJURY_TYPES);
+  const title = new Map<string, string>([
+    ...MOI_GROUPS.map(g => [g.key, g.title] as [string, string]),
+    ['unknown', INJURY_UNKNOWN],
+  ]);
   const rows = new Map<string, InjuryBreakdown>(
-    [...INJURY_TYPES, INJURY_NOT_RECORDED].map(injury => [
+    [...INJURY_TYPES, INJURY_UNKNOWN, INJURY_NOT_RECORDED].map(injury => [
       injury,
       { injury, counts: emptyTriage(), untriaged: 0, total: 0 },
     ]),
@@ -188,7 +196,7 @@ export function injuryBreakdown(
     const types = new Set(
       (c.mechanisms ?? [])
         .filter(m => m && m.trim())
-        .map(m => (known.has(m) ? m : 'Other')),
+        .map(m => title.get(mechanismGroup(m))!),
     );
     if (types.size === 0) {
       types.add(INJURY_NOT_RECORDED);
@@ -203,9 +211,9 @@ export function injuryBreakdown(
       }
     }
   }
-  const list = [...rows.values()];
-  // "Not recorded" only when it applies; every injury type always listed.
-  return list.filter(r => r.injury !== INJURY_NOT_RECORDED || r.total > 0);
+  // Every group always listed; "Unknown" and "Not recorded" when they apply.
+  const always = new Set(INJURY_TYPES);
+  return [...rows.values()].filter(r => always.has(r.injury) || r.total > 0);
 }
 
 /* ------------------------- Per-medic and alerts ------------------------- */

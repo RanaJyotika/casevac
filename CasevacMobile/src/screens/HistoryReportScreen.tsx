@@ -29,8 +29,10 @@ import {
 } from '../components';
 import {
   MARCH_ITEMS,
+  formatTemperature,
   formatTime12,
   getAssessmentStore,
+  toTimeValue,
   type AssessmentStore,
   type InitialAssessment,
 } from '../services/evacuation/assessment';
@@ -41,10 +43,12 @@ import {
   type InterventionsStore,
 } from '../services/evacuation/interventions';
 import {
+  HOSPITAL_LABEL,
   MODE_LABEL,
-  PROCEDURE_ACTION,
   PROCEDURE_LABEL,
-  staysAtRap,
+  asksHospital,
+  procedureAction,
+  staysAtUnit,
   getEvacuationStore,
   type EvacuationRecord,
   type EvacuationStore,
@@ -130,9 +134,18 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 function Report({ a }: { a: InitialAssessment }) {
-  const occurred = a.incident.occurredAt
-    ? formatDateTime(a.incident.occurredAt)
+  const { occurredAt, injuryTime } = a.incident;
+  const occurred = occurredAt
+    ? formatDateTime(occurredAt)
+    : injuryTime
+    ? `${formatTime12(injuryTime)} (date not recorded)`
     : NOT_RECORDED;
+  // Records from when time of injury was a separate field may hold a
+  // different time; it is shown as recorded.
+  const separateInjuryTime =
+    occurredAt && injuryTime && injuryTime !== toTimeValue(new Date(occurredAt))
+      ? injuryTime
+      : null;
   const v = a.vitals;
   const bp =
     v.bpSys !== null && v.bpDia !== null
@@ -153,15 +166,13 @@ function Report({ a }: { a: InitialAssessment }) {
       />
 
       <Section letter="A" title="Incident Details">
-        <Row label="Date and time of occurrence" value={occurred} />
-        <Row
-          label="Time of injury"
-          value={
-            a.incident.injuryTime
-              ? formatTime12(a.incident.injuryTime)
-              : NOT_RECORDED
-          }
-        />
+        <Row label="Date and time of injury" value={occurred} />
+        {separateInjuryTime ? (
+          <Row
+            label="Time of injury (recorded separately)"
+            value={formatTime12(separateInjuryTime)}
+          />
+        ) : null}
         <Row
           label="Mechanism of injury (MOI)"
           value={
@@ -170,6 +181,12 @@ function Report({ a }: { a: InitialAssessment }) {
               : NOT_RECORDED
           }
         />
+        {a.incident.unknownDetails ? (
+          <Row
+            label="What is known about the injury"
+            value={a.incident.unknownDetails}
+          />
+        ) : null}
         <Row
           label="Number of injuries"
           value={
@@ -223,12 +240,12 @@ function Report({ a }: { a: InitialAssessment }) {
       <Section letter="C" title="Vitals">
         <Row label="HR" value={withUnit(v.hr, 'bpm')} />
         <Row label="RR" value={withUnit(v.rr, '/min')} />
+        <Row label="Temp" value={formatTemperature(v) ?? NOT_RECORDED} />
         <Row label="BP" value={bp} />
         <Row
           label="SpO₂"
           value={v.spo2 === null ? NOT_RECORDED : `${v.spo2}%`}
         />
-        <Row label="Temp" value={withUnit(v.temp, '°C')} />
         <Row label="S/E (systemic examination)" value={se} />
         {v.systemicExam === 'RECORDABLE' ? (
           <>
@@ -266,14 +283,21 @@ function InterventionsReport({ r }: { r: InterventionsRecord }) {
         {i.bleedingMethods.length ? (
           <Row label="Method" value={i.bleedingMethods.join(', ')} />
         ) : null}
-        {i.bleedingMethods.includes('Tourniquet') ? (
-          <Row
-            label="Tourniquet — time of application"
-            value={
-              i.tourniquetTime ? formatTime12(i.tourniquetTime) : NOT_RECORDED
-            }
-          />
-        ) : null}
+        {i.bleedingMethods.includes('Tourniquet')
+          ? (i.tourniquetTimes.length ? i.tourniquetTimes : [null]).map(
+              (at, n, all) => (
+                <Row
+                  key={`tq-${n}`}
+                  label={
+                    all.length > 1
+                      ? `Tourniquet ${n + 1} — time of application`
+                      : 'Tourniquet — time of application'
+                  }
+                  value={at ? formatTime12(at) : NOT_RECORDED}
+                />
+              ),
+            )
+          : null}
         <Row label="Airway intervention performed" value={yesNo(i.airway)} />
         <Row label="Breathing supported" value={yesNo(i.breathing)} />
         <Row label="Splinting performed" value={yesNo(i.splinting)} />
@@ -286,7 +310,13 @@ function InterventionsReport({ r }: { r: InterventionsRecord }) {
           <Row
             key={n}
             label={`Medicine ${n + 1}`}
-            value={[m.name, m.dose, m.time ? `at ${formatTime12(m.time)}` : '']
+            value={[
+              m.name,
+              m.dose,
+              m.times.length
+                ? `at ${m.times.map(formatTime12).join(', ')}`
+                : '',
+            ]
               .filter(Boolean)
               .join(' · ')}
           />
@@ -330,7 +360,7 @@ interface Loaded {
 }
 
 function EvacuationReport({ e }: { e: EvacuationRecord }) {
-  const atRap = staysAtRap(e.procedure);
+  const atRap = staysAtUnit(e.procedure);
   return (
     <>
       <Section letter="A" title="Evacuation Procedure">
@@ -338,8 +368,23 @@ function EvacuationReport({ e }: { e: EvacuationRecord }) {
           label="Next action"
           value={e.procedure ? PROCEDURE_LABEL[e.procedure] : NOT_RECORDED}
         />
+        {asksHospital(e.procedure) ? (
+          <>
+            <Row
+              label="Hospital"
+              value={e.hospital ? HOSPITAL_LABEL[e.hospital] : NOT_RECORDED}
+            />
+            <Row
+              label="Hospital name / notes"
+              value={e.destinationNote || NOT_RECORDED}
+            />
+          </>
+        ) : null}
         {e.procedure ? (
-          <Row label="Selected action" value={PROCEDURE_ACTION[e.procedure]} />
+          <Row
+            label="Selected action"
+            value={procedureAction(e.procedure, e.hospital)}
+          />
         ) : null}
       </Section>
       <Section

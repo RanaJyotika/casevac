@@ -16,17 +16,120 @@ import {
 
 /* --------------------------------- Model --------------------------------- */
 
-export const MOI_OPTIONS = [
-  'Blast / IED',
-  'Gunshot',
-  'Fragmentation',
-  'Burn',
-  'Fall',
-  'Vehicle accident',
-  'Crush',
-  'Other',
+/** Mechanisms of injury, grouped as the form shows them. */
+export const MOI_GROUPS = [
+  {
+    key: 'blast',
+    title: 'Blast / Explosion',
+    options: [
+      'IED',
+      'Landmine',
+      'Grenade',
+      'Artillery / Shelling',
+      'Rocket / RPG',
+      'Other Explosion',
+    ],
+  },
+  {
+    key: 'penetrating',
+    title: 'Bullet / Sharp Object',
+    options: ['Gunshot', 'Fragmentation / Shrapnel', 'Stab / Sharp Object'],
+  },
+  {
+    key: 'impact',
+    title: 'Accident / Impact',
+    options: [
+      'Fall',
+      'Vehicle Accident',
+      'Crush',
+      'Hit by Object',
+      'Physical Assault',
+    ],
+  },
+  {
+    key: 'exposure',
+    title: 'Burn / Exposure',
+    options: [
+      'Heat / Fire Burn',
+      'Electrical Injury',
+      'Chemical Exposure',
+      'Extreme Heat / Cold',
+    ],
+  },
+  {
+    key: 'other',
+    title: 'Other',
+    options: [
+      'Drowning / Submersion',
+      'Animal Bite / Sting',
+      'Other Mechanism',
+    ],
+  },
 ] as const;
-export type Mechanism = (typeof MOI_OPTIONS)[number];
+export type MoiGroup = (typeof MOI_GROUPS)[number];
+export type MoiGroupKey = MoiGroup['key'];
+
+/** Recorded when nobody can say how the casualty was injured. */
+export const MOI_UNKNOWN = 'Unknown / Not Known' as const;
+/** Needs a description, which is saved in its place. */
+export const MOI_OTHER = 'Other Mechanism' as const;
+
+export type Mechanism = MoiGroup['options'][number] | typeof MOI_UNKNOWN;
+
+/** Every option, in form order. */
+export const MOI_OPTIONS: readonly Mechanism[] = [
+  ...MOI_GROUPS.flatMap(g => g.options),
+  MOI_UNKNOWN,
+];
+
+/**
+ * Labels saved by earlier builds that mean exactly a current option. Used
+ * when a saved assessment is reopened for correction, so its box is ticked.
+ */
+export const LEGACY_MOI: Readonly<Record<string, Mechanism>> = {
+  Fragmentation: 'Fragmentation / Shrapnel',
+  'Vehicle accident': 'Vehicle Accident',
+  Burn: 'Heat / Fire Burn',
+  Unknown: MOI_UNKNOWN,
+};
+
+/** Earlier labels with no exact current option, but a clear group. */
+const LEGACY_GROUP: Readonly<Record<string, MoiGroupKey>> = {
+  'Blast / IED': 'blast',
+};
+
+/**
+ * The group a saved mechanism belongs to: "unknown" for Unknown, "other" for
+ * free text (an "Other Mechanism" description).
+ */
+export function mechanismGroup(label: string): MoiGroupKey | 'unknown' {
+  const current = LEGACY_MOI[label] ?? label;
+  if (current === MOI_UNKNOWN) {
+    return 'unknown';
+  }
+  const group = MOI_GROUPS.find(g =>
+    (g.options as readonly string[]).includes(current),
+  );
+  return group?.key ?? LEGACY_GROUP[label] ?? 'other';
+}
+
+/**
+ * The selection after tapping `option`. "Unknown" cannot sit beside a known
+ * mechanism: choosing it clears the others, and choosing any other mechanism
+ * clears "Unknown".
+ */
+export function toggleMechanismIn(
+  current: readonly Mechanism[],
+  option: Mechanism,
+): Mechanism[] {
+  if (current.includes(option)) {
+    return current.filter(m => m !== option);
+  }
+  if (option === MOI_UNKNOWN) {
+    return [MOI_UNKNOWN];
+  }
+  return [...current.filter(m => m !== MOI_UNKNOWN), option];
+}
 
 export const MARCH_ITEMS = [
   { key: 'M', label: 'Massive Haemorrhage' },
@@ -39,6 +142,32 @@ export type MarchKey = (typeof MARCH_ITEMS)[number]['key'];
 
 export type SystemicExam = 'RECORDABLE' | 'NOT_RECORDABLE';
 
+/* ------------------------------ Temperature ------------------------------ */
+
+export type TempUnit = 'F' | 'C';
+export const TEMP_UNITS: readonly TempUnit[] = ['F', 'C'];
+/** Unit the form starts in. */
+export const DEFAULT_TEMP_UNIT: TempUnit = 'F';
+/** Accepted readings (typo check, not a clinical judgement): 25–45 °C. */
+const TEMP_RANGE: Record<TempUnit, { min: number; max: number }> = {
+  C: { min: 25, max: 45 },
+  F: { min: 77, max: 113 },
+};
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+/** °C → °F, to one decimal. */
+export const celsiusToFahrenheit = (c: number) => round1((c * 9) / 5 + 32);
+/** °F → °C, to one decimal. */
+export const fahrenheitToCelsius = (f: number) => round1(((f - 32) * 5) / 9);
+
+/**
+ * The unit a form's temperature is typed in: °F unless the medic chose °C.
+ * (Drafts saved before the unit choice existed have none. A °C number left
+ * in one fails the °F range check, so it is caught, not misread.)
+ */
+export const formTempUnit = (form: AssessmentForm): TempUnit =>
+  form.tempUnit ?? DEFAULT_TEMP_UNIT;
+
 /** What the screen edits — text as typed, converted on save. */
 export interface AssessmentForm {
   conscious: 'YES' | 'NO' | null;
@@ -46,10 +175,18 @@ export interface AssessmentForm {
   occurredDate: string | null;
   /** HH:mm (24 h internally; shown as 12 h with AM/PM) */
   occurredTime: string | null;
+  /**
+   * Not shown. Date and time of occurrence and time of injury were once
+   * separate fields; they mean the same, so the form now asks once (date
+   * and time of injury, above). This only carries a separate time of injury
+   * from an earlier record or draft, so editing never drops it.
+   */
   injuryTime: string | null;
   /** Every mechanism that applies (multi-select). */
   mechanisms: Mechanism[];
   mechanismOther: string;
+  /** With Unknown: what was seen or reported, without guessing a cause. */
+  mechanismUnknownDetails: string;
   injuryCount: string;
   status: TriageCategory | null;
   march: Record<MarchKey, boolean>;
@@ -59,7 +196,9 @@ export interface AssessmentForm {
   bpSys: string;
   bpDia: string;
   spo2: string;
+  /** As typed, in `tempUnit`. */
   temp: string;
+  tempUnit: TempUnit;
   systemicExam: SystemicExam | null;
   rs: string;
   cvs: string;
@@ -75,6 +214,7 @@ export const EMPTY_ASSESSMENT: AssessmentForm = {
   injuryTime: null,
   mechanisms: [],
   mechanismOther: '',
+  mechanismUnknownDetails: '',
   injuryCount: '',
   status: null,
   march: { M: false, A: false, R: false, C: false, H: false },
@@ -85,6 +225,7 @@ export const EMPTY_ASSESSMENT: AssessmentForm = {
   bpDia: '',
   spo2: '',
   temp: '',
+  tempUnit: DEFAULT_TEMP_UNIT,
   systemicExam: null,
   rs: '',
   cvs: '',
@@ -103,12 +244,20 @@ export interface InitialAssessment {
   recordedBy: string;
   conscious: boolean;
   incident: {
-    /** ISO-8601, from date + time of occurrence; null if not given. */
+    /** ISO-8601, from the date and time of injury; null if not given. */
     occurredAt: string | null;
-    /** HH:mm or null. */
+    /**
+     * HH:mm or null. The time of `occurredAt`, kept for tablets on earlier
+     * builds; differs only in records made when it was a separate field.
+     */
     injuryTime: string | null;
-    /** Every mechanism selected; "Other" is replaced by its description. */
+    /**
+     * Every mechanism selected; "Other Mechanism" is replaced by its
+     * description.
+     */
     mechanisms: string[];
+    /** When the mechanism is Unknown: what is known. Empty otherwise. */
+    unknownDetails: string;
     injuryCount: number | null;
     status: TriageCategory | null;
   };
@@ -119,7 +268,14 @@ export interface InitialAssessment {
     bpSys: number | null;
     bpDia: number | null;
     spo2: number | null;
-    temp: number | null;
+    /**
+     * Body temperature, kept in both units. `tempUnit` is the one shown first
+     * and when the record is reopened: the unit the medic typed in (°F unless
+     * they chose °C). All null if not recorded.
+     */
+    tempC: number | null;
+    tempF: number | null;
+    tempUnit: TempUnit | null;
     systemicExam: SystemicExam | null;
     rs: string;
     cvs: string;
@@ -224,13 +380,12 @@ export function validateAssessment(
 
   const occurred = combine(form.occurredDate, form.occurredTime);
   if (!form.occurredDate && form.occurredTime) {
-    errors.occurredDate = 'Select the date of occurrence for this time.';
+    errors.occurredDate = 'Select the date of injury for this time.';
   } else if (occurred && occurred.getTime() > now.getTime() + 60_000) {
-    errors.occurredDate =
-      'Date and time of occurrence cannot be in the future.';
+    errors.occurredDate = 'Date and time of injury cannot be in the future.';
   }
 
-  if (form.mechanisms.includes('Other') && !form.mechanismOther.trim()) {
+  if (form.mechanisms.includes(MOI_OTHER) && !form.mechanismOther.trim()) {
     errors.mechanismOther = 'Describe the mechanism of injury.';
   }
   const injuryCount = number(errors, 'injuryCount', form.injuryCount, {
@@ -259,12 +414,16 @@ export function validateAssessment(
     max: 100,
     label: 'SpO₂',
   });
+  const tempUnit = formTempUnit(form);
   const temp = number(errors, 'temp', form.temp, {
-    min: 25,
-    max: 45,
+    ...TEMP_RANGE[tempUnit],
     decimals: 1,
-    label: 'Temperature',
+    label: `Temperature (°${tempUnit})`,
   });
+  const tempC =
+    temp === null ? null : tempUnit === 'C' ? temp : fahrenheitToCelsius(temp);
+  const tempF =
+    temp === null ? null : tempUnit === 'F' ? temp : celsiusToFahrenheit(temp);
 
   if (Object.keys(errors).length) {
     return { ok: false, errors };
@@ -276,11 +435,14 @@ export function validateAssessment(
       conscious: form.conscious === 'YES',
       incident: {
         occurredAt: occurred ? occurred.toISOString() : null,
-        injuryTime: form.injuryTime,
+        injuryTime: form.injuryTime ?? form.occurredTime,
         // Kept in the order of MOI_OPTIONS, whatever order they were tapped.
         mechanisms: MOI_OPTIONS.filter(o => form.mechanisms.includes(o)).map(
-          o => (o === 'Other' ? form.mechanismOther.trim() : o),
+          o => (o === MOI_OTHER ? form.mechanismOther.trim() : o),
         ),
+        unknownDetails: form.mechanisms.includes(MOI_UNKNOWN)
+          ? form.mechanismUnknownDetails.trim()
+          : '',
         injuryCount,
         status: form.status,
       },
@@ -296,7 +458,9 @@ export function validateAssessment(
         bpSys,
         bpDia,
         spo2,
-        temp,
+        tempC,
+        tempF,
+        tempUnit: temp === null ? null : tempUnit,
         systemicExam: form.systemicExam,
         rs: recordable ? form.rs.trim() : '',
         cvs: recordable ? form.cvs.trim() : '',
@@ -370,6 +534,41 @@ const numOrNull = (v: unknown): number | null =>
  * missing fields must still open — a missing value reads as not recorded,
  * never as something invented.
  */
+/**
+ * Temperature in both units. Records from earlier builds hold one `temp`,
+ * always typed in °C.
+ */
+function normaliseTemp(
+  vitals: Record<string, any>,
+): Pick<InitialAssessment['vitals'], 'tempC' | 'tempF' | 'tempUnit'> {
+  let tempC = numOrNull(vitals.tempC) ?? numOrNull(vitals.temp);
+  let tempF = numOrNull(vitals.tempF);
+  if (tempC === null && tempF === null) {
+    return { tempC: null, tempF: null, tempUnit: null };
+  }
+  tempF ??= celsiusToFahrenheit(tempC!);
+  tempC ??= fahrenheitToCelsius(tempF);
+  // Earlier records have no unit: shown in °F, the default (one-decimal
+  // °C → °F → °C comes back unchanged, so nothing is lost on re-saving).
+  const unit: TempUnit =
+    vitals.tempUnit === 'F' || vitals.tempUnit === 'C'
+      ? vitals.tempUnit
+      : DEFAULT_TEMP_UNIT;
+  return { tempC, tempF, tempUnit: unit };
+}
+
+/** "98.6 °F (37.0 °C)": the unit typed first. Null if not recorded. */
+export function formatTemperature(
+  vitals: Pick<InitialAssessment['vitals'], 'tempC' | 'tempF' | 'tempUnit'>,
+): string | null {
+  if (vitals.tempC === null || vitals.tempF === null) {
+    return null;
+  }
+  const c = `${vitals.tempC.toFixed(1)} °C`;
+  const f = `${vitals.tempF.toFixed(1)} °F`;
+  return vitals.tempUnit === 'C' ? `${c} (${f})` : `${f} (${c})`;
+}
+
 export function normaliseAssessment(raw: unknown): InitialAssessment | null {
   if (!raw || typeof raw !== 'object') {
     return null;
@@ -408,6 +607,7 @@ export function normaliseAssessment(raw: unknown): InitialAssessment | null {
       occurredAt: strOrNull(incident.occurredAt),
       injuryTime: strOrNull(incident.injuryTime),
       mechanisms,
+      unknownDetails: str(incident.unknownDetails),
       injuryCount: numOrNull(incident.injuryCount),
       status,
     },
@@ -425,7 +625,7 @@ export function normaliseAssessment(raw: unknown): InitialAssessment | null {
       bpSys: numOrNull(vitals.bpSys),
       bpDia: numOrNull(vitals.bpDia),
       spo2: numOrNull(vitals.spo2),
-      temp: numOrNull(vitals.temp),
+      ...normaliseTemp(vitals),
       systemicExam: se,
       rs: str(vitals.rs),
       cvs: str(vitals.cvs),

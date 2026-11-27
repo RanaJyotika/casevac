@@ -1,11 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
 import { issuerKeyFromPkcs8, setIssuerKeyForTesting } from "@/lib/crypto/qr-issuer";
 import { setRepositoryForTesting } from "@/lib/data";
-import { JsonFileRepository } from "@/lib/data/json-file-repository";
+import { closeTestRepository, openTestRepository, reopenTestRepository, testBackend } from "./helpers/test-repository";
 import { parseQrPayload } from "@/lib/domain/qr-format";
 import type { Actor } from "@/lib/domain/types";
 import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
@@ -34,8 +31,6 @@ import { getDashboardSummary } from "@/lib/services/stats-service";
 import { addTeamMember, createTeam, removeTeamMember } from "@/lib/services/team-service";
 
 const actor: Actor = { id: "ADM-TEST-01", name: "Test Admin" };
-let dir: string;
-let file: string;
 
 const soldierInput = (overrides: Record<string, string> = {}) => ({
   fullName: "Rahul Sharma",
@@ -52,10 +47,8 @@ function unwrap<T>(r: { ok: true; value: T } | { ok: false; message: string; fie
   return r.value;
 }
 
-beforeEach(() => {
-  dir = mkdtempSync(path.join(tmpdir(), "casevac-test-"));
-  file = path.join(dir, "db.json");
-  setRepositoryForTesting(new JsonFileRepository(file));
+beforeEach(async () => {
+  setRepositoryForTesting(await openTestRepository());
   const der = generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64url");
   const key = issuerKeyFromPkcs8("test-issuer", der);
   if (!key.ok) throw new Error(key.message);
@@ -65,7 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   setRepositoryForTesting(null);
   setIssuerKeyForTesting(undefined);
-  rmSync(dir, { recursive: true, force: true });
+  closeTestRepository();
 });
 
 describe("soldier registration", () => {
@@ -133,7 +126,7 @@ describe("soldier registration", () => {
 
   it("persists records across a new repository instance (server restart)", async () => {
     const { person } = unwrap(await registerSoldier(soldierInput(), actor));
-    setRepositoryForTesting(new JsonFileRepository(file));
+    setRepositoryForTesting(reopenTestRepository());
     const profile = await getPersonProfile(person.id);
     expect(profile?.person.fullName).toBe("Rahul Sharma");
     expect(profile?.credentials).toHaveLength(1);
@@ -266,7 +259,8 @@ describe("staff and teams", () => {
 });
 
 describe("dashboard data", () => {
-  it("derives statistics from stored records and exports only active identities", async () => {
+  // Sample data loads only into the JSON demo store, by design.
+  it.skipIf(testBackend === "postgres")("derives statistics from stored records and exports only active identities", async () => {
     unwrap(await seedDemoData(actor));
     expect((await seedDemoData(actor)).ok).toBe(false); // only into an empty store
     const s = await getDashboardSummary();
@@ -319,7 +313,12 @@ describe("dashboard data", () => {
     expect(directory.staff[0]).toMatchObject({ rank: "Maj", unit: "Demo ADS", designation: "RMO", dateOfBirth: "1988-03-14", photo: null });
   });
 
-  it("filters the directory by search, category, role and status", async () => {
+  it.runIf(testBackend === "postgres")("refuses to load or erase sample data outside the demo store", async () => {
+    expect((await seedDemoData(actor)).ok).toBe(false);
+    expect((await resetDemoData(actor)).ok).toBe(false);
+  });
+
+  it.skipIf(testBackend === "postgres")("filters the directory by search, category, role and status", async () => {
     unwrap(await seedDemoData(actor));
     expect((await listPersonnel({ q: "priya" })).length).toBe(1);
     expect((await listPersonnel({ q: "DEMO-M" })).length).toBe(2);

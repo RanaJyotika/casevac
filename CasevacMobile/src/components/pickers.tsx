@@ -45,6 +45,7 @@ function PickerField({
   icon,
   onPress,
   onNow,
+  onRemove,
   error,
 }: {
   label: string;
@@ -53,6 +54,8 @@ function PickerField({
   icon: 'calendar' | 'clock';
   onPress: () => void;
   onNow?: () => void;
+  /** Shows a remove (✕) button, for a field added with "+". */
+  onRemove?: () => void;
   error?: string;
 }) {
   return (
@@ -86,6 +89,16 @@ function PickerField({
             style={({ pressed }) => [styles.now, pressed && styles.pressed]}
           >
             <Text style={styles.nowText}>Now</Text>
+          </Pressable>
+        ) : null}
+        {onRemove ? (
+          <Pressable
+            onPress={onRemove}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${label}`}
+            style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
+          >
+            <Icon name="x" size={20} color={colors.error} />
           </Pressable>
         ) : null}
       </View>
@@ -135,12 +148,15 @@ export function TimeField({
   label,
   value,
   onChange,
+  onRemove,
   error,
 }: {
   label: string;
   /** HH:mm or null */
   value: string | null;
   onChange: (value: string) => void;
+  /** Shows a remove (✕) button, for a field added with "+". */
+  onRemove?: () => void;
   error?: string;
 }) {
   const open = async () => {
@@ -162,6 +178,76 @@ export function TimeField({
       icon="clock"
       onPress={open}
       onNow={() => onChange(toTimeValue(new Date()))}
+      onRemove={onRemove}
+      error={error}
+    />
+  );
+}
+
+/** "25 Nov 2026, 9:30 AM"; a missing part says what is still to pick. */
+export function formatDateTimeLabel(
+  date: string | null,
+  time: string | null,
+): string | null {
+  if (!date && !time) {
+    return null;
+  }
+  return `${date ? formatDateLabel(date) : 'Select date'}, ${
+    time ? formatTime12(time) : 'select time'
+  }`;
+}
+
+/**
+ * Date and time in one field: one tap picks the date, then the time (Android
+ * has no combined picker, so the two native dialogs open one after the
+ * other). "Now" fills both. Dismissing the time keeps the date picked.
+ */
+export function DateTimeField({
+  label,
+  date,
+  time,
+  onChange,
+  maximumDate,
+  error,
+}: {
+  label: string;
+  /** YYYY-MM-DD or null */
+  date: string | null;
+  /** HH:mm or null */
+  time: string | null;
+  onChange: (date: string | null, time: string | null) => void;
+  maximumDate?: Date;
+  error?: string;
+}) {
+  const open = async () => {
+    const pickedDate = await openPicker(
+      'date',
+      combine(date, null) ?? new Date(),
+      maximumDate,
+    );
+    if (!pickedDate) {
+      return;
+    }
+    const nextDate = toDateValue(pickedDate);
+    const base = new Date();
+    if (time) {
+      const [h, m] = time.split(':').map(Number);
+      base.setHours(h, m, 0, 0);
+    }
+    const pickedTime = await openPicker('time', base);
+    onChange(nextDate, pickedTime ? toTimeValue(pickedTime) : time);
+  };
+  return (
+    <PickerField
+      label={label}
+      text={formatDateTimeLabel(date, time)}
+      placeholder="Select date and time"
+      icon="calendar"
+      onPress={open}
+      onNow={() => {
+        const now = new Date();
+        onChange(toDateValue(now), toTimeValue(now));
+      }}
       error={error}
     />
   );
@@ -217,6 +303,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.primary,
     backgroundColor: colors.primarySurface,
+  },
+  remove: {
+    minHeight: layout.inputHeight,
+    minWidth: layout.inputHeight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.background,
   },
   nowText: {
     ...typography.caption,

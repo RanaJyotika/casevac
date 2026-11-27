@@ -1,13 +1,10 @@
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeTestRepository, openTestRepository } from "./helpers/test-repository";
 import { issuerKeyFromPkcs8, setIssuerKeyForTesting } from "@/lib/crypto/qr-issuer";
 import { setTransferKeyForTesting } from "@/lib/crypto/transfer-key";
 import { getRepository, setRepositoryForTesting } from "@/lib/data";
 import { parseQrPayload } from "@/lib/domain/qr-format";
-import { JsonFileRepository } from "@/lib/data/json-file-repository";
 import type { Actor, PersonRecord, StaffRecord } from "@/lib/domain/types";
 import {
   getMobileAccessForPerson,
@@ -23,7 +20,6 @@ import { registerSoldier, registerStaff, updateStaff } from "@/lib/services/pers
 const actor: Actor = { id: "ADM-TEST-01", name: "Test Admin" };
 /** A tiny valid JPEG data URL (content irrelevant to the server). */
 const PHOTO = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP////8=";
-let dir: string;
 
 function unwrap<T>(r: { ok: true; value: T } | { ok: false; message: string }): T {
   if (!r.ok) throw new Error(`Expected success, got: ${r.message}`);
@@ -34,9 +30,8 @@ async function medic(role = "MEDIC", sn = "DEMO-M-1"): Promise<StaffRecord> {
   return unwrap(await registerStaff({ fullName: "Anita Verma", serviceNumber: sn, rank: "Naik", unit: "Demo FA", role, designation: "RMO" }, actor));
 }
 
-beforeEach(() => {
-  dir = mkdtempSync(path.join(tmpdir(), "casevac-mobile-"));
-  setRepositoryForTesting(new JsonFileRepository(path.join(dir, "db.json")));
+beforeEach(async () => {
+  setRepositoryForTesting(await openTestRepository());
   resetSignInThrottleForTesting();
   setTransferKeyForTesting(null);
 });
@@ -44,7 +39,7 @@ beforeEach(() => {
 afterEach(() => {
   setRepositoryForTesting(null);
   setIssuerKeyForTesting(undefined);
-  rmSync(dir, { recursive: true, force: true });
+  closeTestRepository();
 });
 
 describe("issuing mobile sign-ins", () => {

@@ -19,6 +19,7 @@ import {
   type SampleEpisode,
 } from '../../data/sampleCasualties';
 import {
+  celsiusToFahrenheit,
   getAssessmentStore,
   summarise,
   toTimeValue,
@@ -157,6 +158,7 @@ async function buildEpisode(
       occurredAt: iso(e.injuredMinAgo),
       injuryTime: toTimeValue(ago(e.injuredMinAgo)),
       mechanisms: a.mechanisms,
+      unknownDetails: '',
       injuryCount: a.injuryCount,
       status: a.status,
     },
@@ -167,7 +169,10 @@ async function buildEpisode(
       bpSys: a.bp ? a.bp[0] : null,
       bpDia: a.bp ? a.bp[1] : null,
       spo2: a.spo2,
-      temp: a.temp,
+      // Demo readings are written in °C; shown in °F, the default.
+      tempC: a.temp,
+      tempF: a.temp === null ? null : celsiusToFahrenheit(a.temp),
+      tempUnit: a.temp === null ? null : 'F',
       systemicExam: a.systemicExam,
       rs: a.rs ?? '',
       cvs: a.cvs ?? '',
@@ -187,6 +192,10 @@ async function buildEpisode(
         interventions: {
           bleedingControl: i.bleedingMethods.length > 0,
           bleedingMethods: i.bleedingMethods,
+          tourniquetTimes:
+            i.tourniquetMinAgo !== undefined
+              ? [toTimeValue(ago(i.tourniquetMinAgo))]
+              : [],
           tourniquetTime:
             i.tourniquetMinAgo !== undefined
               ? toTimeValue(ago(i.tourniquetMinAgo))
@@ -199,6 +208,7 @@ async function buildEpisode(
           medications: i.medications.map(m => ({
             name: m.name,
             dose: m.dose,
+            times: m.minAgo === null ? [] : [toTimeValue(ago(m.minAgo))],
             time: m.minAgo === null ? null : toTimeValue(ago(m.minAgo)),
           })),
         },
@@ -237,6 +247,8 @@ async function buildEpisode(
         ...base,
         recordedAt: iso(v.minAgo),
         procedure: v.procedure,
+        hospital: v.hospital ?? null,
+        destinationNote: v.destinationNote ?? '',
         evacuatedAt: iso(v.evacuatedMinAgo),
         assistedByMo: v.assistedByMo,
         assistedByNa: v.assistedByNa,

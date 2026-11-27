@@ -97,7 +97,12 @@ async function recordEvacuation(t: ReturnType<typeof tablet>): Promise<string> {
   const a = validateAssessment({ ...EMPTY_ASSESSMENT, conscious: 'YES', status: 'YELLOW', hr: '118', mechanisms: ['Gunshot'] });
   if (!a.ok) throw new Error('assessment fixture');
   const assessment = await t.assessments.save(a.value, meta);
-  const i = validateInterventions({ ...emptyInterventions('YELLOW'), triage: 'RED', airway: 'YES', provisionalDiagnosis: 'GSW left thigh', injuryLocations: ['THL-F', 'HD-B'] });
+  const i = validateInterventions({
+    ...emptyInterventions('YELLOW'), triage: 'RED', airway: 'YES', provisionalDiagnosis: 'GSW left thigh', injuryLocations: ['THL-F:610,556', 'HD-B'],
+    // Two tourniquets, and one medicine given twice.
+    bleedingControl: 'YES', bleedingMethods: ['Tourniquet'], tourniquetTimes: ['08:50', '09:02'],
+    medication: 'YES', medications: [{ name: 'Morphine', dose: '10 mg IM', times: ['08:55', '12:55'] }],
+  });
   if (!i.ok) throw new Error('interventions fixture');
   await t.interventions.save(i.value, { ...meta, assessmentId: assessment.id, initialStatus: 'YELLOW' });
   const h = validateHandover({
@@ -159,16 +164,22 @@ test('a full evacuation travels by QR frames to another tablet, intact and verif
   const result = await importTransfer(opened, receiver, unitKey, 'QR', next);
   expect(result.duplicate).toBe(false);
   expect(result.summary).toMatchObject({ patientId: 'PAT-00042', triage: 'RED', handedOver: true });
-  // Location of injury travels as codes; the receiver reads their meaning.
-  expect(result.summary.injuryLocations).toEqual(['THL-F', 'HD-B']);
+  // Location of injury travels as marks (code + spot); the receiver reads their meaning.
+  expect(result.summary.injuryLocations).toEqual(['THL-F:610,556', 'HD-B']);
   expect(result.summary.injuryLocations.map(injuryLine)).toEqual([
-    'THL-F — Left thigh (front)',
+    'THL-F — Left thigh, upper third (front)',
     'HD-B — Head (back)',
   ]);
 
   // The next tablet now holds the whole evacuation with the original IDs.
   expect((await next.assessments.get(assessmentId))?.vitals.hr).toBe(118);
-  expect((await next.interventions.findByAssessment(assessmentId))?.triage.provisionalDiagnosis).toBe('GSW left thigh');
+  const received = await next.interventions.findByAssessment(assessmentId);
+  expect(received?.triage.provisionalDiagnosis).toBe('GSW left thigh');
+  // Every tourniquet and every dose arrives, each with its time.
+  expect(received?.interventions.tourniquetTimes).toEqual(['08:50', '09:02']);
+  expect(received?.interventions.medications).toEqual([
+    { name: 'Morphine', dose: '10 mg IM', times: ['08:55', '12:55'], time: '08:55' },
+  ]);
   expect((await next.handovers.findByAssessment(assessmentId))?.officer.fullName).toBe('Meera Iyer');
   expect((await next.evacuations.findByAssessment(assessmentId))?.mode).toBe('HELICOPTER');
   const history = await next.history.listFor(['PAT-00042']);

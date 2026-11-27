@@ -4,9 +4,10 @@ import { mobileSignIn, type MobileSignInInput } from "@/lib/services/mobile-acce
  * Online sign-in for the medic app (see mobile-access-service.ts).
  * Public endpoint: authentication is the user ID + password in the body.
  *
- * Body: { userId, password, station?: "RAP" | "ADS", device?, offlineLogins? }
+ * Body: { userId, password, station?: "RAP" | "ADS", device?, offlineLogins?,
+ *         deviceId?, devicePublicKey? }   (the last two register the tablet for sync)
  *
- *   200 { ok: true, profile, firstLogin, serverTime }
+ *   200 { ok: true, profile, firstLogin, serverTime, provisioning, device? }
  *   400 BAD_REQUEST · 401 INVALID_CREDENTIALS · 403 ACCOUNT_DISABLED / WRONG_STATION · 429 RATE_LIMITED
  */
 const STATUS = {
@@ -30,6 +31,8 @@ export async function POST(request: Request) {
     station: typeof body.station === "string" ? body.station : undefined,
     device: typeof body.device === "string" ? body.device : undefined,
     offlineLogins: Array.isArray(body.offlineLogins) ? body.offlineLogins : undefined,
+    deviceId: typeof body.deviceId === "string" ? body.deviceId : undefined,
+    devicePublicKey: typeof body.devicePublicKey === "string" ? body.devicePublicKey : undefined,
   });
   return Response.json(result, {
     status: result.ok ? 200 : STATUS[result.error],

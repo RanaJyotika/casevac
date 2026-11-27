@@ -6,16 +6,26 @@ import {
   reissueQrAction,
   revokeQrAction,
 } from "@/app/actions/identity-actions";
+import { revokeCardAction } from "@/app/actions/card-actions";
 import { issueMobileLoginAction, revokeMobileLoginAction } from "@/app/actions/mobile-access-actions";
+import { CardWriter } from "@/components/nfc/card-writer";
 import { IssueMobileLoginButton } from "@/components/mobile/issue-mobile-login";
 import { PasswordReveal } from "@/components/mobile/password-reveal";
 import { QrImage } from "@/components/qr/qr-image";
 import { ConfirmActionButton, InlineActionButton } from "@/components/ui/action-form";
-import { Badge, CredentialStatusBadge, MobileLoginStatusBadge, RecordStatusBadge } from "@/components/ui/badge";
+import { Badge, CredentialStatusBadge, MobileLoginStatusBadge, NfcCardStatusBadge, RecordStatusBadge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Alert, DefinitionGrid, EmptyState, Panel, Table, Td, Th } from "@/components/ui/layout";
 import { PERMISSIONS, ROLE_DEFINITIONS } from "@/lib/domain/roles";
-import { LOGIN_STATION_LABEL, type IdentityCredential, type PersonRecord, type SoldierRecord, type StaffRecord } from "@/lib/domain/types";
+import { getCardMasterKeys } from "@/lib/crypto/card-keys";
+import {
+  LOGIN_STATION_LABEL,
+  type IdentityCredential,
+  type NfcCard,
+  type PersonRecord,
+  type SoldierRecord,
+  type StaffRecord,
+} from "@/lib/domain/types";
 import { BLOOD_GROUP_OPTIONS, RH_OPTIONS, SEX_OPTIONS } from "@/lib/domain/validation";
 import { formatDate, formatDateTime } from "@/lib/format";
 import {
@@ -23,18 +33,24 @@ import {
   mobileAccessProblem,
   type MobileAccountView,
 } from "@/lib/services/mobile-access-service";
+import { formatUid, listCardsForPerson } from "@/lib/services/card-service";
 import { getPersonProfile, type PersonProfile } from "@/lib/services/personnel-service";
 
 type MobileAccess = { current: MobileAccountView | null; history: MobileAccountView[] };
 
-export type PersonProfileView = PersonProfile & { mobileAccess: MobileAccess | null };
+/** Where the browser finds the card writer on the admin's own PC. */
+const CARD_WRITER_URL = process.env.CASEVAC_CARD_WRITER_URL?.trim() || "http://127.0.0.1:47121";
+
+export type PersonProfileView = PersonProfile & { mobileAccess: MobileAccess | null; cards: NfcCard[] };
 
 /** Loads everything the profile view needs, or null when the person does not exist. */
 export async function loadPersonProfileView(id: string): Promise<PersonProfileView | null> {
   const profile = await getPersonProfile(id);
   if (!profile) return null;
-  const mobileAccess = profile.person.category === "SOLDIER" ? null : await getMobileAccessForPerson(profile.person.id);
-  return { ...profile, mobileAccess };
+  const soldier = profile.person.category === "SOLDIER";
+  const mobileAccess = soldier ? null : await getMobileAccessForPerson(profile.person.id);
+  const cards = soldier ? await listCardsForPerson(profile.person.id) : [];
+  return { ...profile, mobileAccess, cards };
 }
 
 /** ID, record status and role badge shown under the person's name. */
@@ -50,8 +66,8 @@ export function PersonProfileSummary({ person }: { person: PersonRecord }) {
 
 /** The full profile body, shared by the profile page and the directory modal. */
 export function PersonProfileDetails({ view }: { view: PersonProfileView }) {
-  const { person, credentials, teams, mobileAccess } = view;
-  if (person.category === "SOLDIER") return <SoldierProfile person={person} credentials={credentials} />;
+  const { person, credentials, teams, mobileAccess, cards } = view;
+  if (person.category === "SOLDIER") return <SoldierProfile person={person} credentials={credentials} cards={cards} />;
   return (
     <StaffProfile
       person={person}
@@ -61,7 +77,15 @@ export function PersonProfileDetails({ view }: { view: PersonProfileView }) {
   );
 }
 
-function SoldierProfile({ person, credentials }: { person: SoldierRecord; credentials: IdentityCredential[] }) {
+function SoldierProfile({
+  person,
+  credentials,
+  cards,
+}: {
+  person: SoldierRecord;
+  credentials: IdentityCredential[];
+  cards: NfcCard[];
+}) {
   const s = person.soldier;
   const active = credentials.find(c => c.status === "ACTIVE") ?? null;
   const nok = s.nextOfKin.name
@@ -214,6 +238,8 @@ function SoldierProfile({ person, credentials }: { person: SoldierRecord; creden
         </Panel>
       </div>
 
+      <NfcCardPanel person={person} activeCredential={active} cards={cards} />
+
       <Panel title="QR issuance history">
         {credentials.length === 0 ? (
           <EmptyState title="No QR codes issued yet" />
@@ -249,6 +275,114 @@ function SoldierProfile({ person, credentials }: { person: SoldierRecord; creden
         )}
       </Panel>
     </>
+  );
+}
+
+/** NFC patient card: the current card, writing a new one, revoking, history. */
+function NfcCardPanel({
+  person,
+  activeCredential,
+  cards,
+}: {
+  person: SoldierRecord;
+  activeCredential: IdentityCredential | null;
+  cards: NfcCard[];
+}) {
+  const current = cards.find(c => c.status === "ACTIVE") ?? null;
+  const keys = getCardMasterKeys();
+  const canWrite = person.status === "ACTIVE" && activeCredential?.formatVersion === 2 && keys !== null;
+  const stale = current !== null && current.credentialId !== activeCredential?.id;
+
+  return (
+    <Panel
+      title="NFC patient card"
+      actions={current ? <NfcCardStatusBadge status="ACTIVE" /> : <Badge tone="warn">No card</Badge>}
+      footer={
+        <>
+          The card carries the same signed credential as the QR, plus a record log that medic tablets read and add to
+          offline. Only this dashboard can write a card&rsquo;s identity.
+        </>
+      }
+    >
+      <div className="flex flex-wrap gap-6 p-5">
+        <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
+          {current ? (
+            <>
+              <DefinitionGrid
+                items={[
+                  { label: "Card ID (UID)", value: formatUid(current.uid), mono: true },
+                  { label: "Carries", value: `QR credential v${current.credentialVersion}` },
+                  { label: "Issued", value: `${formatDateTime(current.issuedAt)} by ${current.issuedBy ?? ""}` },
+                  { label: "Key version", value: String(current.keyVersion) },
+                ]}
+              />
+              {stale ? (
+                <Alert tone="warn" title="Card holds an old credential">
+                  The QR was reissued or revoked after this card was written, so tablets will refuse the card. Write a
+                  replacement card.
+                </Alert>
+              ) : null}
+              <ConfirmActionButton
+                action={revokeCardAction.bind(null, person.id, current.id)}
+                triggerLabel="Revoke card"
+                triggerVariant="danger"
+                title={`Revoke card ${formatUid(current.uid)}?`}
+                description="Tablets refuse this card once their identity directory is refreshed. Write a new card to replace it."
+                confirmLabel="Revoke card"
+                confirmVariant="danger"
+                reasonField={{ label: "Reason for revocation", placeholder: "e.g. Card lost" }}
+              />
+            </>
+          ) : (
+            <p className="text-sm text-ink-2">
+              No card has been written for this soldier yet. Place a blank MIFARE DESFire EV3 8K card on the USB reader
+              and write it here.
+            </p>
+          )}
+        </div>
+        <div className="min-w-0 flex-[1_1_320px]">
+          {canWrite ? (
+            <CardWriter personId={person.id} writerUrl={CARD_WRITER_URL} replacing={current !== null} />
+          ) : (
+            <Alert tone="info" title="Cannot write a card yet">
+              {keys === null
+                ? "NFC card keys are not configured. Run `npm run card:keygen` in the admin-dashboard folder and restart the dashboard."
+                : person.status !== "ACTIVE"
+                  ? "Reactivate this soldier first."
+                  : "Issue a signed QR first; the card carries the same credential."}
+            </Alert>
+          )}
+        </div>
+      </div>
+      {cards.length > 0 ? (
+        <Table caption="NFC card history">
+          <thead>
+            <tr>
+              <Th>Card ID</Th>
+              <Th>Status</Th>
+              <Th>Credential</Th>
+              <Th>Issued</Th>
+              <Th>Revoked / replaced</Th>
+              <Th>Reason</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {cards.map(c => (
+              <tr key={c.id}>
+                <Td className="font-mono text-[13px]">{formatUid(c.uid)}</Td>
+                <Td>
+                  <NfcCardStatusBadge status={c.status} />
+                </Td>
+                <Td className="font-mono text-[13px]">v{c.credentialVersion}</Td>
+                <Td className="whitespace-nowrap text-ink-2">{c.issuedAt ? formatDateTime(c.issuedAt) : "—"}</Td>
+                <Td className="whitespace-nowrap text-ink-2">{c.revokedAt ? formatDateTime(c.revokedAt) : "—"}</Td>
+                <Td className="text-ink-2">{c.revocationReason ?? "—"}</Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      ) : null}
+    </Panel>
   );
 }
 

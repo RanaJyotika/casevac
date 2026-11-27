@@ -2,10 +2,13 @@
  * Prepare Evacuation (client screen 9) — form model, validation, storage.
  *
  * The final step of an evacuation record. Opens after Handover Details (8).
- * Starts with the Evacuation Procedure — the next action for the casualty:
- * Continue at RAP · Evacuate to ADS · Evacuate to FSC · Evacuate to
- * MH / CH / BH. Then records when the casualty was evacuated (or, when
- * continuing at the RAP, when that was decided), whether a medical officer (MO) and
+ * Starts with the Evacuation Procedure — the next action for the casualty,
+ * for the unit the medic is logged in at: continue treatment there, or
+ * evacuate to a facility above it (RAP → ADS · FSC · MH / CH / BH;
+ * ADS → FSC · MH / CH / BH; for MH / CH / BH the medic may say which
+ * hospital and add a note). Then records when the casualty was evacuated
+ * (or, when continuing at the unit, when that was decided), whether a
+ * medical officer (MO) and
  * nursing assistant (NA) assisted, the patient's condition during evacuation
  * (triage colour, pre-filled from the latest triage) and the mode of
  * evacuation. Saving completes the record: it is then handed over and read
@@ -22,6 +25,7 @@ import {
   getPatientHistoryStore,
   type PatientHistoryStore,
 } from '../patients/historyStore';
+import type { LoginStation } from '../auth/station';
 import { combine, type KeyValueStorage } from './assessment';
 import type { YesNo } from './interventions';
 
@@ -48,6 +52,12 @@ export const PROCEDURES = [
     label: 'Continue at RAP',
     meaning: 'Regimental Aid Post',
     action: 'Continue treatment at RAP',
+  },
+  {
+    value: 'CONTINUE_AT_ADS',
+    label: 'Continue at ADS',
+    meaning: 'Advanced Dressing Station',
+    action: 'Continue treatment at ADS',
   },
   {
     value: 'EVACUATE_TO_ADS',
@@ -77,14 +87,96 @@ export const PROCEDURE_ACTION = Object.fromEntries(
   PROCEDURES.map(p => [p.value, p.action]),
 ) as Record<EvacuationProcedure, string>;
 
-/** The casualty stays at the RAP: no mode of evacuation is asked. */
-export const staysAtRap = (p: EvacuationProcedure | null): boolean =>
-  p === 'CONTINUE_AT_RAP';
+/** Hospitals behind "Evacuate to MH / CH / BH"; the medic may name one. */
+export const HOSPITALS = [
+  { value: 'MH', label: 'MH', meaning: 'Military Hospital' },
+  { value: 'CH', label: 'CH', meaning: 'Command Hospital' },
+  { value: 'BH', label: 'BH', meaning: 'Base Hospital' },
+] as const;
+export type HospitalType = (typeof HOSPITALS)[number]['value'];
+
+/** "Command Hospital (CH)". */
+export const HOSPITAL_LABEL = Object.fromEntries(
+  HOSPITALS.map(h => [h.value, `${h.meaning} (${h.label})`]),
+) as Record<HospitalType, string>;
+
+/** The procedure that asks which hospital, with an optional note. */
+export const asksHospital = (p: EvacuationProcedure | null): boolean =>
+  p === 'EVACUATE_TO_MH';
+
+/**
+ * The "Selected action" line, naming the hospital when one was chosen:
+ * "Prepare transfer to Command Hospital (CH)".
+ */
+export function procedureAction(
+  p: EvacuationProcedure,
+  hospital: HospitalType | null = null,
+): string {
+  return asksHospital(p) && hospital
+    ? `Prepare transfer to ${HOSPITAL_LABEL[hospital]}`
+    : PROCEDURE_ACTION[p];
+}
+
+/** The procedure's label, naming the hospital when one was chosen. */
+export function procedureLabel(
+  p: EvacuationProcedure,
+  hospital: HospitalType | null = null,
+): string {
+  return asksHospital(p) && hospital
+    ? `Evacuate to ${HOSPITAL_LABEL[hospital]}`
+    : PROCEDURE_LABEL[p];
+}
+
+/** Continuing treatment at each unit; the casualty is not moved. */
+export const CONTINUE_PROCEDURE: Record<LoginStation, EvacuationProcedure> = {
+  RAP: 'CONTINUE_AT_RAP',
+  ADS: 'CONTINUE_AT_ADS',
+};
+
+/** The unit the casualty stays at, or null when they are evacuated. */
+export function stayUnit(p: EvacuationProcedure | null): LoginStation | null {
+  return p === 'CONTINUE_AT_RAP'
+    ? 'RAP'
+    : p === 'CONTINUE_AT_ADS'
+    ? 'ADS'
+    : null;
+}
+
+/** The casualty stays where they are: no mode of evacuation is asked. */
+export const staysAtUnit = (p: EvacuationProcedure | null): boolean =>
+  stayUnit(p) !== null;
+
+/** Where each unit may evacuate to: only facilities above it. */
+const EVACUATE_FROM: Record<LoginStation, EvacuationProcedure[]> = {
+  RAP: ['EVACUATE_TO_ADS', 'EVACUATE_TO_FSC', 'EVACUATE_TO_MH'],
+  ADS: ['EVACUATE_TO_FSC', 'EVACUATE_TO_MH'],
+};
+
+/**
+ * The choices shown to a medic at `unit`: continue treatment there, then
+ * the facilities above it. A saved answer not in that list (the record was
+ * made at another unit) is kept, so it stays visible and selected.
+ */
+export function proceduresFor(
+  unit: LoginStation,
+  current: EvacuationProcedure | null = null,
+): (typeof PROCEDURES)[number][] {
+  const offered = new Set<EvacuationProcedure>([
+    CONTINUE_PROCEDURE[unit],
+    ...EVACUATE_FROM[unit],
+    ...(current ? [current] : []),
+  ]);
+  return PROCEDURES.filter(p => offered.has(p.value));
+}
 
 /** What the screen edits. */
 export interface EvacuationForm {
   /** Next action for the casualty (Evacuation Procedure). */
   procedure: EvacuationProcedure | null;
+  /** Evacuate to MH / CH / BH: which one, if the medic specifies it. */
+  hospital?: HospitalType | null;
+  /** Evacuate to MH / CH / BH: hospital name or any other detail. */
+  destinationNote?: string;
   /** YYYY-MM-DD */
   date: string | null;
   /** HH:mm */
@@ -110,6 +202,10 @@ export interface EvacuationRecord {
    * the evacuation procedure was asked.
    */
   procedure: EvacuationProcedure | null;
+  /** Evacuate to MH / CH / BH: MH, CH or BH when specified, else null. */
+  hospital: HospitalType | null;
+  /** Evacuate to MH / CH / BH: hospital name or other detail ('' if none). */
+  destinationNote: string;
   /** ISO-8601 from the date + time of evacuation. */
   evacuatedAt: string;
   assistedByMo: boolean;
@@ -130,6 +226,8 @@ export type EvacuationValidation =
       value: Pick<
         EvacuationRecord,
         | 'procedure'
+        | 'hospital'
+        | 'destinationNote'
         | 'evacuatedAt'
         | 'assistedByMo'
         | 'assistedByNa'
@@ -148,8 +246,8 @@ export function validateEvacuation(
   if (!form.procedure) {
     errors.procedure = 'Select the next action for this casualty.';
   }
-  const atRap = staysAtRap(form.procedure);
-  const what = atRap ? 'decision' : 'evacuation';
+  const staying = staysAtUnit(form.procedure);
+  const what = staying ? 'decision' : 'evacuation';
   if (!form.date) {
     errors.date = `Select the date of ${what}.`;
   }
@@ -169,7 +267,7 @@ export function validateEvacuation(
   if (!form.condition) {
     errors.condition = 'Select the patient’s condition during evacuation.';
   }
-  if (!form.mode && !atRap) {
+  if (!form.mode && !staying) {
     errors.mode = 'Select the mode of evacuation.';
   }
   if (
@@ -179,20 +277,23 @@ export function validateEvacuation(
     !form.assistedByMo ||
     !form.assistedByNa ||
     !form.condition ||
-    (!form.mode && !atRap)
+    (!form.mode && !staying)
   ) {
     return { ok: false, errors };
   }
+  const hospitalAsked = asksHospital(form.procedure);
   return {
     ok: true,
     value: {
       procedure: form.procedure,
+      hospital: hospitalAsked ? form.hospital ?? null : null,
+      destinationNote: hospitalAsked ? (form.destinationNote ?? '').trim() : '',
       evacuatedAt: at.toISOString(),
       assistedByMo: form.assistedByMo === 'YES',
       assistedByNa: form.assistedByNa === 'YES',
       condition: form.condition,
       conditionNotes: form.conditionNotes.trim(),
-      mode: atRap ? null : form.mode,
+      mode: staying ? null : form.mode,
     },
   };
 }
@@ -203,7 +304,8 @@ export function summariseEvacuation(r: EvacuationRecord): string {
     Boolean,
   );
   return [
-    r.procedure ? PROCEDURE_LABEL[r.procedure] : '',
+    r.procedure ? procedureLabel(r.procedure, r.hospital) : '',
+    r.destinationNote,
     r.mode ? `Evacuated by ${MODE_LABEL[r.mode]}` : '',
     `condition ${r.condition}`,
     assisted.length ? `assisted by ${assisted.join(' + ')}` : '',
@@ -221,6 +323,7 @@ export const HANDED_OVER_TITLE = 'Evacuation — handed over';
 
 const MODE_VALUES = new Set<string>(MODES.map(m => m.value));
 const PROCEDURE_VALUES = new Set<string>(PROCEDURES.map(p => p.value));
+const HOSPITAL_VALUES = new Set<string>(HOSPITALS.map(h => h.value));
 const TRIAGE = new Set<string>(['RED', 'YELLOW', 'GREEN', 'BLACK']);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -239,8 +342,8 @@ export function normaliseEvacuation(raw: unknown): EvacuationRecord | null {
   if (
     typeof r.id !== 'string' ||
     typeof r.assessmentId !== 'string' ||
-    // Only a casualty continuing at the RAP has no mode of evacuation.
-    (!mode && !staysAtRap(procedure)) ||
+    // Only a casualty continuing at their unit has no mode of evacuation.
+    (!mode && !staysAtUnit(procedure)) ||
     !TRIAGE.has(r.condition)
   ) {
     return null;
@@ -256,12 +359,17 @@ export function normaliseEvacuation(raw: unknown): EvacuationRecord | null {
     recordedAt: str(r.recordedAt),
     recordedBy: str(r.recordedBy),
     procedure,
+    hospital:
+      asksHospital(procedure) && HOSPITAL_VALUES.has(r.hospital)
+        ? (r.hospital as HospitalType)
+        : null,
+    destinationNote: asksHospital(procedure) ? str(r.destinationNote) : '',
     evacuatedAt: str(r.evacuatedAt),
     assistedByMo: r.assistedByMo === true,
     assistedByNa: r.assistedByNa === true,
     condition: r.condition as TriageCategory,
     conditionNotes: str(r.conditionNotes),
-    mode: staysAtRap(procedure) ? null : mode,
+    mode: staysAtUnit(procedure) ? null : mode,
   };
 }
 

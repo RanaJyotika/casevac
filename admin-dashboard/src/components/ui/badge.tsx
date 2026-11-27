@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { CredentialStatus, MobileAccountStatus, RecordStatus } from "@/lib/domain/types";
+import type { CredentialStatus, MobileAccountStatus, NfcCardStatus, RecordStatus } from "@/lib/domain/types";
 
 export type Tone = "neutral" | "ok" | "warn" | "danger" | "info";
 
@@ -29,6 +29,13 @@ export function CredentialStatusBadge({ status, version }: { status: CredentialS
   if (status === "ACTIVE") return <Badge tone="ok">Active{suffix}</Badge>;
   if (status === "REPLACED") return <Badge tone="neutral">Replaced{suffix}</Badge>;
   return <Badge tone="danger">Revoked{suffix}</Badge>;
+}
+
+export function NfcCardStatusBadge({ status }: { status: NfcCardStatus }) {
+  if (status === "ACTIVE") return <Badge tone="ok">Active card</Badge>;
+  if (status === "PENDING") return <Badge tone="warn">Write not finished</Badge>;
+  if (status === "REPLACED") return <Badge tone="neutral">Replaced</Badge>;
+  return <Badge tone="danger">Revoked</Badge>;
 }
 
 export function DemoBadge() {

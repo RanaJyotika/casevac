@@ -21,8 +21,8 @@ import {
 import { formatTime12, type KeyValueStorage } from './assessment';
 import {
   describeInjuryCode,
-  isInjuryCode,
-  sortInjuryCodes,
+  normaliseInjuryMarks,
+  shortCode,
 } from './injuryLocations';
 
 /* --------------------------------- Model --------------------------------- */
@@ -53,34 +53,59 @@ export const TRIAGE_ORDER: TriageCategory[] = [
   'BLACK',
 ];
 
+/** A medicine as saved: one row per medicine, every time it was given. */
 export interface MedicationRow {
   name: string;
   dose: string;
-  /** HH:mm or null */
+  /** HH:mm, each time this medicine was given, in the order entered. */
+  times: string[];
+  /**
+   * The first of `times` (or null). Kept for tablets on earlier builds,
+   * which read one time per medicine.
+   */
   time: string | null;
 }
 
-export const EMPTY_MEDICATION: MedicationRow = {
+/** A medicine as the screen edits it: a slot per time given. */
+export interface MedicationFormRow {
+  name: string;
+  dose: string;
+  /** HH:mm or null (slot added, time not picked yet). */
+  times: (string | null)[];
+  /** Drafts from earlier builds held one time. */
+  time?: string | null;
+}
+
+export const EMPTY_MEDICATION: MedicationFormRow = {
   name: '',
   dose: '',
-  time: null,
+  times: [null],
 };
+
+/** The time slots of a medicine row, including drafts from earlier builds. */
+export const medicationTimes = (m: MedicationFormRow): (string | null)[] =>
+  m.times ?? [m.time ?? null];
 
 /** What the screen edits. */
 export interface InterventionsForm {
   bleedingControl: YesNo | null;
   bleedingMethods: BleedingMethod[];
   bleedingOther: string;
-  /** HH:mm — time the tourniquet was applied. */
-  tourniquetTime: string | null;
+  /**
+   * One slot per tourniquet applied: HH:mm it was applied, or null when not
+   * picked yet.
+   */
+  tourniquetTimes: (string | null)[];
+  /** Drafts from earlier builds held one tourniquet time. */
+  tourniquetTime?: string | null;
   airway: YesNo | null;
   breathing: YesNo | null;
   splinting: YesNo | null;
   oxygen: YesNoNa | null;
   medication: YesNo | null;
-  medications: MedicationRow[];
+  medications: MedicationFormRow[];
   triage: TriageCategory | null;
-  /** Location of injury codes from the body diagram, e.g. "THR-F". */
+  /** Marks from the body chart, e.g. "THR-F:390,556", in the order made. */
   injuryLocations: string[];
   provisionalDiagnosis: string;
   remarks: string;
@@ -93,7 +118,7 @@ export function emptyInterventions(
     bleedingControl: null,
     bleedingMethods: [],
     bleedingOther: '',
-    tourniquetTime: null,
+    tourniquetTimes: [null],
     airway: null,
     breathing: null,
     splinting: null,
@@ -120,6 +145,15 @@ export interface InterventionsRecord {
     bleedingControl: boolean | null;
     /** "Other" is replaced by its description. */
     bleedingMethods: string[];
+    /**
+     * One entry per tourniquet applied: HH:mm, or null when its time was not
+     * recorded. Empty when no tourniquet was used.
+     */
+    tourniquetTimes: (string | null)[];
+    /**
+     * The first time recorded in `tourniquetTimes`. Kept for tablets on
+     * earlier builds, which read one tourniquet time.
+     */
     tourniquetTime: string | null;
     airway: boolean | null;
     breathing: boolean | null;
@@ -135,9 +169,10 @@ export interface InterventionsRecord {
     provisionalDiagnosis: string;
   };
   /**
-   * Location of injury codes, e.g. "THR-F" = right thigh (front); see
-   * injuryLocations.ts. Sent as codes in the handover package; the
-   * receiving tablet shows each code with its meaning.
+   * Location of injury marks, e.g. "THR-F:390,556" = right thigh (front)
+   * at that spot; see injuryLocations.ts. Sent as text in the handover
+   * package; the receiving tablet shows each mark on the same figure with
+   * its meaning. Region-only codes ("THR-F") from older records are kept.
    */
   injuryLocations: string[];
   remarks: string;
@@ -166,6 +201,11 @@ export type InterventionsValidation =
 
 const yesNo = (v: YesNo | null) => (v === null ? null : v === 'YES');
 
+/** The tourniquet slots, including drafts from earlier builds. */
+export const tourniquetTimesOf = (
+  form: Pick<InterventionsForm, 'tourniquetTimes' | 'tourniquetTime'>,
+): (string | null)[] => form.tourniquetTimes ?? [form.tourniquetTime ?? null];
+
 export function validateInterventions(
   form: InterventionsForm,
 ): InterventionsValidation {
@@ -180,14 +220,18 @@ export function validateInterventions(
     errors.bleedingOther = 'Describe the bleeding-control method.';
   }
 
+  const picked = (m: MedicationFormRow) =>
+    medicationTimes(m).filter((t): t is string => Boolean(t));
   const meds =
     form.medication === 'YES'
-      ? form.medications.filter(m => m.name.trim() || m.dose.trim() || m.time)
+      ? form.medications.filter(
+          m => m.name.trim() || m.dose.trim() || picked(m).length,
+        )
       : [];
   const rowErrors: Record<number, string> = {};
   if (form.medication === 'YES') {
     form.medications.forEach((m, i) => {
-      if (!m.name.trim() && (m.dose.trim() || m.time)) {
+      if (!m.name.trim() && (m.dose.trim() || picked(m).length)) {
         rowErrors[i] = 'Enter the medicine name.';
       }
     });
@@ -208,6 +252,7 @@ export function validateInterventions(
   }
 
   const tourniquet = bleeding && form.bleedingMethods.includes('Tourniquet');
+  const tourniquetTimes = tourniquet ? tourniquetTimesOf(form) : [];
   return {
     ok: true,
     value: {
@@ -218,29 +263,48 @@ export function validateInterventions(
               m => (m === 'Other' ? form.bleedingOther.trim() : m),
             )
           : [],
-        tourniquetTime: tourniquet ? form.tourniquetTime : null,
+        tourniquetTimes,
+        tourniquetTime: tourniquetTimes.find(t => t) ?? null,
         airway: yesNo(form.airway),
         breathing: yesNo(form.breathing),
         splinting: yesNo(form.splinting),
         oxygen: form.oxygen,
         medicationGiven: yesNo(form.medication),
-        medications: meds.map(m => ({
-          name: m.name.trim(),
-          dose: m.dose.trim(),
-          time: m.time,
-        })),
+        medications: meds.map(m => {
+          const times = picked(m);
+          return {
+            name: m.name.trim(),
+            dose: m.dose.trim(),
+            times,
+            time: times[0] ?? null,
+          };
+        }),
       },
       triage: {
         category: form.triage,
         provisionalDiagnosis: form.provisionalDiagnosis.trim(),
       },
       // Drafts saved before this field existed have no list.
-      injuryLocations: sortInjuryCodes(
-        (form.injuryLocations ?? []).filter(isInjuryCode),
-      ),
+      injuryLocations: normaliseInjuryMarks(form.injuryLocations ?? []),
       remarks: form.remarks.trim(),
     },
   };
+}
+
+/** "Tourniquet 9:30 AM" · "2 tourniquets (9:30 AM, 9:42 AM)". */
+export function describeTourniquets(
+  i: Pick<InterventionsRecord['interventions'], 'tourniquetTimes'>,
+): string {
+  const n = i.tourniquetTimes.length;
+  const times = i.tourniquetTimes
+    .filter((t): t is string => Boolean(t))
+    .map(formatTime12);
+  if (n <= 1) {
+    return times.length ? `Tourniquet ${times[0]}` : 'Tourniquet';
+  }
+  return times.length
+    ? `${n} tourniquets (${times.join(', ')})`
+    : `${n} tourniquets`;
 }
 
 /** One-line summary for the patient's history list. */
@@ -252,11 +316,7 @@ export function summariseInterventions(r: InterventionsRecord): string {
   if (i.bleedingMethods.length) {
     parts.push(
       i.bleedingMethods
-        .map(m =>
-          m === 'Tourniquet' && i.tourniquetTime
-            ? `Tourniquet ${formatTime12(i.tourniquetTime)}`
-            : m,
-        )
+        .map(m => (m === 'Tourniquet' ? describeTourniquets(i) : m))
         .join(', '),
     );
   }
@@ -272,14 +332,17 @@ export function summariseInterventions(r: InterventionsRecord): string {
   if (i.medications.length) {
     parts.push(
       i.medications
-        .map(m => (m.dose ? `${m.name} ${m.dose}` : m.name))
+        .map(m => {
+          const what = m.dose ? `${m.name} ${m.dose}` : m.name;
+          return m.times.length > 1 ? `${what} ×${m.times.length}` : what;
+        })
         .join(', '),
     );
   }
   if (r.injuryLocations.length) {
     const shown = r.injuryLocations
       .slice(0, 3)
-      .map(c => describeInjuryCode(c) ?? c);
+      .map(c => describeInjuryCode(c) ?? shortCode(c));
     const more = r.injuryLocations.length - shown.length;
     parts.push(
       `Injury: ${shown.join(', ')}${more > 0 ? ` +${more} more` : ''}`,
@@ -306,6 +369,24 @@ const boolOrNull = (v: unknown): boolean | null =>
   typeof v === 'boolean' ? v : null;
 const triageOrNull = (v: unknown): TriageCategory | null =>
   typeof v === 'string' && CATEGORIES.has(v) ? (v as TriageCategory) : null;
+
+function normaliseTourniquets(i: Record<string, any>): {
+  tourniquetTimes: (string | null)[];
+  tourniquetTime: string | null;
+} {
+  const methods: unknown[] = Array.isArray(i.bleedingMethods)
+    ? i.bleedingMethods
+    : [];
+  const times: (string | null)[] = Array.isArray(i.tourniquetTimes)
+    ? i.tourniquetTimes.map(strOrNull)
+    : strOrNull(i.tourniquetTime) || methods.includes('Tourniquet')
+    ? [strOrNull(i.tourniquetTime)]
+    : [];
+  return {
+    tourniquetTimes: times,
+    tourniquetTime: times.find(t => t) ?? null,
+  };
+}
 
 /** Brings a stored record up to the current shape; null if unusable. */
 export function normaliseInterventions(
@@ -335,7 +416,8 @@ export function normaliseInterventions(
       bleedingMethods: Array.isArray(i.bleedingMethods)
         ? i.bleedingMethods.filter((m: unknown) => typeof m === 'string' && m)
         : [],
-      tourniquetTime: strOrNull(i.tourniquetTime),
+      // Earlier builds saved one time; that is one tourniquet.
+      ...normaliseTourniquets(i),
       airway: boolOrNull(i.airway),
       breathing: boolOrNull(i.breathing),
       splinting: boolOrNull(i.splinting),
@@ -346,11 +428,22 @@ export function normaliseInterventions(
       medications: Array.isArray(i.medications)
         ? i.medications
             .filter((m: unknown) => m && typeof m === 'object')
-            .map((m: Record<string, unknown>) => ({
-              name: str(m.name),
-              dose: str(m.dose),
-              time: strOrNull(m.time),
-            }))
+            .map((m: Record<string, unknown>) => {
+              // Earlier builds saved one time per medicine.
+              const times = Array.isArray(m.times)
+                ? m.times.filter(
+                    (t: unknown): t is string => typeof t === 'string' && !!t,
+                  )
+                : strOrNull(m.time)
+                ? [m.time as string]
+                : [];
+              return {
+                name: str(m.name),
+                dose: str(m.dose),
+                times,
+                time: times[0] ?? null,
+              };
+            })
             .filter((m: MedicationRow) => m.name)
         : [],
     },
@@ -360,7 +453,7 @@ export function normaliseInterventions(
       provisionalDiagnosis: str(triage.provisionalDiagnosis),
     },
     injuryLocations: Array.isArray(r.injuryLocations)
-      ? sortInjuryCodes(r.injuryLocations.filter(isInjuryCode))
+      ? normaliseInjuryMarks(r.injuryLocations)
       : [],
     remarks: str(r.remarks),
   };

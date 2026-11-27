@@ -30,7 +30,12 @@ export type IconName =
   | 'logOut'
   | 'plus'
   | 'wifi'
-  | 'wifiOff';
+  | 'wifiOff'
+  | 'zap'
+  | 'crosshair'
+  | 'flame'
+  | 'moreHorizontal'
+  | 'x';
 
 const PATHS: Record<IconName, React.ReactNode> = {
   scan: (
@@ -130,6 +135,7 @@ const PATHS: Record<IconName, React.ReactNode> = {
     <Path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
   ),
   plus: <Path d="M12 5v14M5 12h14" />,
+  x: <Path d="M18 6 6 18M6 6l12 12" />,
   wifi: (
     <>
       <Path d="M5 12.6a12 12 0 0 1 14 0" />
@@ -143,6 +149,23 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <Path d="M8.2 16.2a7 7 0 0 1 7.6 0" />
       <Path d="M12 20h.01" />
       <Path d="M3 3l18 18" />
+    </>
+  ),
+  zap: <Path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" />,
+  crosshair: (
+    <>
+      <Circle cx={12} cy={12} r={9} />
+      <Path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+    </>
+  ),
+  flame: (
+    <Path d="M12 22a7 7 0 0 0 7-7c0-4-3-6.5-4-10-2 2-2.5 4-2.5 5.5C11 9 10 7.5 10 6c-3 2.5-5 5.6-5 9a7 7 0 0 0 7 7z" />
+  ),
+  moreHorizontal: (
+    <>
+      <Circle cx={5} cy={12} r={1.5} />
+      <Circle cx={12} cy={12} r={1.5} />
+      <Circle cx={19} cy={12} r={1.5} />
     </>
   ),
 };

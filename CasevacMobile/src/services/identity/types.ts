@@ -101,6 +101,13 @@ export interface IdentityDirectory {
    * typed must match). Medical officers first. Empty query → empty list.
    */
   searchStaff(query: string, limit?: number): Promise<StaffMember[]>;
+  /**
+   * Medical officers on this tablet, by name, for picking without typing.
+   * `total` counts all of them, so a screen can say when the list is cut.
+   */
+  listMedicalOfficers(
+    limit?: number,
+  ): Promise<{ officers: StaffMember[]; total: number }>;
   /** Number of clinicians on this tablet (0 if none were downloaded). */
   staffCount(): Promise<number>;
 }

@@ -19,8 +19,15 @@ import {
   getProvisioningStore,
   type ProvisioningStore,
 } from '../identity/provisioningStore';
+import { encodeBase64Url } from '../qr/base64url';
+import { getSyncStateStore, type SyncStateStore } from '../sync/syncState';
+import { getDeviceIdentity } from '../transfer/deviceKey';
 import { OfflineCredentialStore } from './offlineCredentialStore';
-import { createServerClient, type ServerClient } from './serverClient';
+import {
+  createServerClient,
+  type DeviceClaim,
+  type ServerClient,
+} from './serverClient';
 import {
   isLoginStation,
   wrongStationMessage,
@@ -33,6 +40,23 @@ export interface AuthDeps {
   store: OfflineCredentialStore;
   /** Patient directory + trusted keys for scanning (defaults to the app's). */
   provisioning?: ProvisioningStore;
+  /** This tablet's sync identity, sent at online sign-in (defaults to the device key). */
+  device?: () => Promise<DeviceClaim | null>;
+  /** Where the server's answer about this tablet is kept (defaults to the app's). */
+  syncState?: Pick<SyncStateStore, 'saveRegistration'>;
+}
+
+/** The device ID and public key this tablet signs sync events with. */
+export async function defaultDeviceClaim(): Promise<DeviceClaim | null> {
+  try {
+    const identity = await getDeviceIdentity();
+    return {
+      deviceId: identity.deviceId,
+      devicePublicKey: encodeBase64Url(identity.publicKey),
+    };
+  } catch {
+    return null; // no secure random source: sign in without sync
+  }
 }
 
 let defaultDeps: AuthDeps | null = null;
@@ -132,10 +156,25 @@ export async function signIn(
     ? [{ accountId: cached.profile.accountId, ...cached.pendingOfflineLogins }]
     : [];
 
-  const online = await deps.server.signIn(userId, password, reports, station);
+  const claim = await (deps.device ?? defaultDeviceClaim)();
+  const online = await deps.server.signIn(
+    userId,
+    password,
+    reports,
+    station,
+    claim,
+  );
 
   if (online.kind === 'ok') {
     await deps.store.saveFromOnlineSignIn(online.profile, password);
+    try {
+      await (deps.syncState ?? getSyncStateStore()).saveRegistration(
+        online.device,
+        online.serverTime,
+      );
+    } catch {
+      // Sync can be set up at the next online sign-in; never block sign-in.
+    }
     if (!(await provisioning.saveFromServer(online.provisioning))) {
       // Server sent nothing usable: keep scanning with the last download.
       await provisioning.loadSaved();

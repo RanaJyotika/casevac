@@ -15,9 +15,20 @@ export type ServerSignInResult =
       firstLogin: boolean;
       /** Patient directory + trusted QR key for offline scanning. */
       provisioning?: RawProvisioning;
+      /** This tablet's sync registration (servers that support sync). */
+      device?: { deviceId: string; status: string };
+      /** Server clock, to correct the tablet's for signed sync requests. */
+      serverTime?: string;
     }
   | { kind: 'rejected'; error: ServerSignInError; message: string }
   | { kind: 'unreachable' };
+
+/** Sent at online sign-in so the server registers this tablet for sync. */
+export interface DeviceClaim {
+  deviceId: string;
+  /** Raw Ed25519 public key, base64url. */
+  devicePublicKey: string;
+}
 
 export interface OfflineLoginReport {
   accountId: string;
@@ -39,6 +50,8 @@ export interface ServerClient {
     offlineLogins: OfflineLoginReport[],
     /** Login station picked on the login screen (checked by the server). */
     station?: LoginStation | null,
+    /** This tablet's sync identity, registered by the server. */
+    device?: DeviceClaim | null,
   ): Promise<ServerSignInResult>;
   /** Returns null when the server cannot be reached. */
   sync(
@@ -80,6 +93,15 @@ const KNOWN_ERRORS: ServerSignInError[] = [
   'BAD_REQUEST',
 ];
 
+function readDevice(
+  value: unknown,
+): { deviceId: string; status: string } | undefined {
+  const d = value as { deviceId?: unknown; status?: unknown } | null;
+  return d && typeof d.deviceId === 'string' && typeof d.status === 'string'
+    ? { deviceId: d.deviceId, status: d.status }
+    : undefined;
+}
+
 export function createServerClient(
   baseUrl = SERVER_URL,
   timeoutMs = SERVER_TIMEOUT_MS,
@@ -101,7 +123,7 @@ export function createServerClient(
       return !!res && res.ok;
     },
 
-    async signIn(userId, password, offlineLogins, station) {
+    async signIn(userId, password, offlineLogins, station, device) {
       const res = await request(
         '/api/mobile/auth/login',
         json({
@@ -110,6 +132,7 @@ export function createServerClient(
           ...(station ? { station } : {}),
           device: deviceLabel(),
           offlineLogins,
+          ...(device ?? {}),
         }),
         baseUrl,
         timeoutMs,
@@ -133,6 +156,9 @@ export function createServerClient(
             body.provisioning && typeof body.provisioning === 'object'
               ? (body.provisioning as RawProvisioning)
               : undefined,
+          device: readDevice(body.device),
+          serverTime:
+            typeof body.serverTime === 'string' ? body.serverTime : undefined,
         };
       }
       const error = body.error as ServerSignInError;

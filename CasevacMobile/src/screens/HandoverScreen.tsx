@@ -5,10 +5,13 @@
  *   A Place of initiation — RAP / ADS / FSC (pre-selected with the place this
  *     tablet last handed over from)
  *   B Date and time of initiation — pickers, filled with now
- *   C Receiving medical officer — search the staff list (name or personnel
- *     ID), pick one, see their photo, name, rank, designation, age, ID, unit;
- *     or enter details by hand when they are not on the list
- *   D Next course of action — one choice; "Other" asks for details
+ *   C Receiving medical officer — the tablet's medical officers are listed
+ *     before anything is typed; searching (name or personnel ID) covers
+ *     medics too. Pick one to see their photo, name, rank, designation, age,
+ *     ID, unit; or enter details by hand when they are not on the list
+ *   D Next course of action — for the unit the medic is logged in at
+ *     (RAP / ADS): Continue Treatment at that unit · Evacuate to Another
+ *     Medical Facility · Other (asks for details)
  * Save & Continue marks the casualty "In transit" and opens Prepare
  * Evacuation (9), whose Save completes the record.
  */
@@ -45,8 +48,8 @@ import { DateField, TimeField } from '../components/pickers';
 import { toDateValue, toTimeValue } from '../services/evacuation/assessment';
 import {
   EMPTY_MANUAL_OFFICER,
-  NEXT_ACTIONS,
   PLACES,
+  nextActionsFor,
   getHandoverStore,
   officerFromStaff,
   validateHandover,
@@ -58,6 +61,7 @@ import {
   type ReceivingOfficer,
 } from '../services/evacuation/handover';
 import { getActiveIdentityDirectory } from '../services/identity/provisioningStore';
+import { STATION_MEANING, type LoginStation } from '../services/auth/station';
 import type {
   IdentityDirectory,
   StaffMember,
@@ -78,6 +82,8 @@ interface HandoverScreenProps {
   assessmentId: string;
   interventionsId: string | null;
   recordedBy: string;
+  /** Medical unit the medic is logged in at; sets the "continue" option. */
+  station: LoginStation;
   onCancel: () => void;
   /** Called with the saved record; the flow continues to Prepare Evacuation. */
   onSaved: (record: HandoverRecord) => void;
@@ -89,6 +95,9 @@ interface HandoverScreenProps {
 }
 
 type SectionKey = 'A' | 'B' | 'C' | 'D';
+
+/** Medical officers listed before anything is typed (the rest by search). */
+const MEDICAL_OFFICER_LIST_LIMIT = 20;
 
 function initials(name: string): string {
   const parts = name.split(/\s+/).filter(Boolean);
@@ -220,6 +229,7 @@ export function HandoverScreen({
   assessmentId,
   interventionsId,
   recordedBy,
+  station,
   onCancel,
   onSaved,
   store,
@@ -268,6 +278,11 @@ export function HandoverScreen({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<StaffMember[]>([]);
   const [staffCount, setStaffCount] = useState<number | null>(null);
+  // Shown before anything is typed, so an officer can be picked directly.
+  const [officers, setOfficers] = useState<{
+    officers: StaffMember[];
+    total: number;
+  }>({ officers: [], total: 0 });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -284,6 +299,10 @@ export function HandoverScreen({
       .staffCount()
       .then(n => !cancelled && setStaffCount(n))
       .catch(() => !cancelled && setStaffCount(0));
+    staffList
+      .listMedicalOfficers(MEDICAL_OFFICER_LIST_LIMIT)
+      .then(list => !cancelled && setOfficers(list))
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -313,6 +332,9 @@ export function HandoverScreen({
     setForm(prev => ({ ...prev, manual: { ...prev.manual, ...patch } }));
     setErrors(prev => ({ ...prev, manualName: undefined, officer: undefined }));
   };
+  const typing = query.trim().length > 0;
+  const shownStaff = typing ? results : officers.officers;
+
   const selectStaff = (s: StaffMember) => {
     setForm(prev => ({
       ...prev,
@@ -363,7 +385,7 @@ export function HandoverScreen({
   };
 
   const errorCount = Object.values(errors).filter(Boolean).length;
-  const half = wide ? styles.half : undefined;
+  const half = wide ? styles.half : styles.full;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -578,14 +600,25 @@ export function HandoverScreen({
                   title="No staff list on this tablet"
                   message="Sign in online once to download the medical officers from the dashboard, or enter the officer’s details by hand."
                 />
-              ) : query.trim() && results.length === 0 ? (
+              ) : typing && results.length === 0 ? (
                 <Text style={styles.hint}>
                   No officer matches “{query.trim()}”.
                 </Text>
+              ) : !typing && staffCount && officers.total === 0 ? (
+                <Text style={styles.hint}>
+                  No medical officers on this tablet’s staff list. Type a name
+                  or ID to search medics.
+                </Text>
+              ) : !typing && officers.total > 0 ? (
+                <Text style={styles.hint}>
+                  {officers.total > officers.officers.length
+                    ? `Medical officers on this tablet — showing ${officers.officers.length} of ${officers.total}. Type a name or ID to find others, or medics.`
+                    : 'Medical officers on this tablet. Type a name or ID to search medics too.'}
+                </Text>
               ) : null}
-              {results.length ? (
+              {shownStaff.length ? (
                 <View style={styles.results}>
-                  {results.map(s => (
+                  {shownStaff.map(s => (
                     <StaffRow
                       key={s.staffId}
                       staff={s}
@@ -613,12 +646,23 @@ export function HandoverScreen({
           open={open.D}
           onToggle={() => toggleSection('D')}
         >
-          <Text style={styles.hint}>Select one.</Text>
+          <View
+            style={styles.unitLine}
+            accessible
+            accessibilityLabel={`Current medical unit: ${station}, ${STATION_MEANING[station]}`}
+          >
+            <Icon name="hospital" size={18} color={colors.textSecondary} />
+            <Text style={styles.unitLabel}>Current Medical Unit:</Text>
+            <Text style={styles.unitValue}>{station}</Text>
+          </View>
+          <Text style={styles.hint}>
+            Select the next action for this casualty.
+          </Text>
           <View
             accessibilityRole="radiogroup"
             accessibilityLabel="Next course of action"
           >
-            {NEXT_ACTIONS.map(a => {
+            {nextActionsFor(station, form.nextAction).map(a => {
               const selected = form.nextAction === a.value;
               return (
                 <Pressable
@@ -626,6 +670,7 @@ export function HandoverScreen({
                   onPress={() => set('nextAction', a.value)}
                   accessibilityRole="radio"
                   accessibilityLabel={a.label}
+                  accessibilityHint={a.hint || undefined}
                   accessibilityState={{ selected, checked: selected }}
                   style={({ pressed }) => [
                     styles.action,
@@ -633,12 +678,20 @@ export function HandoverScreen({
                     pressed && !selected && styles.pressed,
                   ]}
                 >
-                  <View style={[styles.box, selected && styles.boxOn]}>
-                    {selected ? (
-                      <Icon name="check" size={18} color={colors.onPrimary} />
-                    ) : null}
+                  <View style={[styles.radio, selected && styles.radioOn]}>
+                    {selected ? <View style={styles.radioDot} /> : null}
                   </View>
-                  <Text style={styles.actionLabel}>{a.label}</Text>
+                  <View style={styles.flex}>
+                    <Text
+                      style={[
+                        styles.actionLabel,
+                        selected && styles.actionLabelOn,
+                      ]}
+                    >
+                      {a.label}
+                    </Text>
+                    {a.hint ? <Text style={styles.hint}>{a.hint}</Text> : null}
+                  </View>
                 </Pressable>
               );
             })}
@@ -726,6 +779,9 @@ const styles = StyleSheet.create({
   patientMeta: { ...typography.caption, color: colors.textSecondary },
 
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
+  // Narrow (portrait / phone): one field per row. Without a width a field
+  // in the wrapping row shrinks to its content and typed values vanish.
+  full: { width: '100%' },
   half: { flexBasis: '45%', flexGrow: 1, minWidth: 0 },
   hint: { ...typography.helper, color: colors.textSecondary },
   error: { ...typography.helper, fontWeight: '700', color: colors.error },
@@ -842,12 +898,20 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
 
+  unitLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  unitLabel: { ...typography.label, color: colors.textSecondary },
+  unitValue: {
+    ...typography.label,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
   action: {
     minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
     paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
     marginBottom: spacing.sm,
     borderRadius: radius.md,
     borderWidth: 1.5,
@@ -858,18 +922,29 @@ const styles = StyleSheet.create({
     borderColor: colors.primary,
     backgroundColor: colors.primarySurface,
   },
-  box: {
-    width: 28,
-    height: 28,
-    borderRadius: 6,
+  radio: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     borderWidth: 2,
     borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.background,
   },
-  boxOn: { borderColor: colors.primary, backgroundColor: colors.primary },
-  actionLabel: { ...typography.body, flex: 1, color: colors.textPrimary },
+  radioOn: { borderColor: colors.primary },
+  radioDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: colors.primary,
+  },
+  actionLabel: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  actionLabelOn: { fontWeight: '700', color: colors.primary },
 
   actions: { gap: spacing.md },
   actionsWide: { flexDirection: 'row' },

@@ -11,6 +11,7 @@
  * complete even if the staff list on the tablet changes later.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { LoginStation } from '../auth/station';
 import type { StaffMember } from '../identity/types';
 import {
   getPatientHistoryStore,
@@ -27,17 +28,57 @@ export const PLACES = [
 ] as const;
 export type Place = (typeof PLACES)[number]['value'];
 
+/**
+ * Every next course of action a record can hold. The stored values never
+ * change (handovers travel to other tablets, which reject values they do not
+ * know); only what is offered and the wording do.
+ */
 export const NEXT_ACTIONS = [
-  { value: 'CONTINUE_AT_RAP', label: 'Continue at RAP / MOS' },
-  { value: 'EVACUATE_HIGHER', label: 'Evacuate to Higher Medical Facility' },
-  { value: 'NEXT_ECHELON', label: 'Handover to Next Echelon' },
-  { value: 'OTHER', label: 'Other (specify)' },
+  {
+    value: 'CONTINUE_AT_RAP',
+    label: 'Continue Treatment at RAP',
+    hint: 'Patient remains at the current medical unit',
+  },
+  {
+    value: 'CONTINUE_AT_ADS',
+    label: 'Continue Treatment at ADS',
+    hint: 'Patient remains at the current medical unit',
+  },
+  {
+    value: 'EVACUATE_HIGHER',
+    label: 'Evacuate to Next Higher Facility',
+    hint: 'Transfer patient for further medical care',
+  },
+  { value: 'OTHER', label: 'Other (Specify)', hint: '' },
 ] as const;
 export type NextAction = (typeof NEXT_ACTIONS)[number]['value'];
 
 export const NEXT_ACTION_LABEL = Object.fromEntries(
   NEXT_ACTIONS.map(a => [a.value, a.label]),
 ) as Record<NextAction, string>;
+
+/** "Continue treatment here", for the unit the medic is logged in at. */
+export const CONTINUE_AT: Record<LoginStation, NextAction> = {
+  RAP: 'CONTINUE_AT_RAP',
+  ADS: 'CONTINUE_AT_ADS',
+};
+const CONTINUE_VALUES = new Set<NextAction>(Object.values(CONTINUE_AT));
+
+/**
+ * The choices shown, in order, for a medic at `unit`: continue treatment
+ * there, evacuate, other. A saved answer to continue at another unit (the
+ * record was made there) is kept in place of this unit's, so it stays
+ * visible and selected.
+ */
+export function nextActionsFor(
+  unit: LoginStation,
+  current: NextAction | null = null,
+): (typeof NEXT_ACTIONS)[number][] {
+  const stay =
+    current && CONTINUE_VALUES.has(current) ? current : CONTINUE_AT[unit];
+  const offered = new Set<NextAction>([stay, 'EVACUATE_HIGHER', 'OTHER']);
+  return NEXT_ACTIONS.filter(a => offered.has(a.value));
+}
 export const PLACE_MEANING = Object.fromEntries(
   PLACES.map(p => [p.value, p.meaning]),
 ) as Record<Place, string>;
@@ -246,7 +287,12 @@ export function normaliseHandover(raw: unknown): HandoverRecord | null {
   if (!raw || typeof raw !== 'object') {
     return null;
   }
-  const r = raw as Record<string, any>;
+  const r = { ...(raw as Record<string, any>) };
+  // Earlier builds offered "Handover to Next Echelon" beside evacuating to a
+  // higher facility. Both mean the same move, so they are now one option.
+  if (r.nextAction === 'NEXT_ECHELON') {
+    r.nextAction = 'EVACUATE_HIGHER';
+  }
   const o = (r.officer ?? {}) as Record<string, any>;
   if (
     typeof r.id !== 'string' ||
