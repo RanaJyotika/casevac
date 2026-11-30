@@ -63,6 +63,7 @@ import {
   type Receipt,
 } from '../services/transfer/receipt';
 import {
+  channelLabel,
   getTransferLog,
   type SentTransfer,
   type TransferChannel,
@@ -475,7 +476,7 @@ export function ShareRecordScreen({
             <Text style={styles.meta}>
               Confirmed{' '}
               {delivered.receivedAt ? formatDateTime(delivered.receivedAt) : ''}{' '}
-              · {delivered.channel === 'QR' ? 'QR' : 'Bluetooth'}. The next
+              · {channelLabel(delivered.channel)}. The next
               team’s tablet verified the record.
             </Text>
             <PrimaryButton title="Done" onPress={onBack} />

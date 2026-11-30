@@ -61,6 +61,26 @@ interface SimApp {
   files: Map<number, SimFile>;
 }
 
+/** A simulated card's stored content as JSON-safe data (hex bytes). */
+export interface SimCardState {
+  v: 1;
+  uid: string;
+  apps: {
+    aid: number;
+    keys: string[];
+    files: {
+      no: number;
+      type: 'STANDARD' | 'LINEAR_RECORD';
+      comm: CommMode;
+      access: FileAccess;
+      data: string;
+      recordSize: number;
+      maxRecords: number;
+      records: string[];
+    }[];
+  }[];
+}
+
 const COMM_BYTE: Record<CommMode, number> = { PLAIN: 0x00, MAC: 0x01, FULL: 0x03 };
 const COMM_FROM_BYTE: Record<number, CommMode> = { 0x00: 'PLAIN', 0x01: 'MAC', 0x03: 'FULL' };
 
@@ -161,6 +181,58 @@ export class SimulatedDesfireCard implements CardTransport {
   /** Committed records of a file, for tests. */
   records(aid: number, fileNo: number): Uint8Array[] {
     return this.app(aid).files.get(fileNo)?.records.map(r => r.slice()) ?? [];
+  }
+
+  /** Everything the card stores (not session state), to keep a demo card between app runs. */
+  exportState(): SimCardState {
+    const hex = (b: Uint8Array) => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+    return {
+      v: 1,
+      uid: hex(this.uid),
+      apps: [...this.apps.entries()].map(([aid, app]) => ({
+        aid,
+        keys: app.keys.map(hex),
+        files: [...app.files.entries()].map(([no, f]) => ({
+          no,
+          type: f.type,
+          comm: f.comm,
+          access: f.access,
+          data: hex(f.data),
+          recordSize: f.recordSize,
+          maxRecords: f.maxRecords,
+          records: f.records.map(hex),
+        })),
+      })),
+    };
+  }
+
+  static fromState(
+    state: SimCardState,
+    random?: (n: number) => Uint8Array,
+  ): SimulatedDesfireCard {
+    const bytes = (h: string) =>
+      Uint8Array.from((h.match(/.{2}/g) ?? []).map(x => parseInt(x, 16)));
+    const card = new SimulatedDesfireCard(bytes(state.uid), random);
+    for (const app of state.apps) {
+      card.apps.set(app.aid, {
+        keys: app.keys.map(bytes),
+        files: new Map(
+          app.files.map(f => [
+            f.no,
+            {
+              type: f.type,
+              comm: f.comm,
+              access: f.access,
+              data: bytes(f.data),
+              recordSize: f.recordSize,
+              maxRecords: f.maxRecords,
+              records: f.records.map(bytes),
+            },
+          ]),
+        ),
+      });
+    }
+    return card;
   }
 
   /** The next CommitTransaction loses the card before it commits. */

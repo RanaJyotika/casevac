@@ -36,8 +36,10 @@ interface AppShellProps {
   title: string;
   clinician: Clinician;
   status: ShellStatus;
-  /** Opens the account menu (log out). */
+  /** Opens the account menu (change password, log out). */
   onAccount: () => void;
+  /** The Log out button; defaults to the account menu. */
+  onLogOut?: () => void;
   children: React.ReactNode;
 }
 
@@ -78,6 +80,7 @@ export function AppShell({
   clinician,
   status,
   onAccount,
+  onLogOut,
   children,
 }: AppShellProps) {
   const insets = useSafeAreaInsets();
@@ -172,7 +175,7 @@ export function AppShell({
         <Pressable
           onPress={onAccount}
           accessibilityRole="button"
-          accessibilityLabel="Account and log out"
+          accessibilityLabel="Account: change password or log out"
           accessibilityHint={`Signed in as ${name || clinician.id}`}
           style={({ pressed }) => [
             styles.profile,
@@ -200,7 +203,7 @@ export function AppShell({
         </Pressable>
 
         <Pressable
-          onPress={onAccount}
+          onPress={onLogOut ?? onAccount}
           accessibilityRole="button"
           accessibilityLabel="Log out"
           hitSlop={4}

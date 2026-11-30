@@ -90,7 +90,7 @@ function varint(n: number): number[] {
   let v = n;
   while (v >= 0x80) {
     // eslint-disable-next-line no-bitwise
-    out.push((v % 0x80) | 0x80);
+    out.push(v % 0x80 | 0x80);
     v = Math.floor(v / 0x80);
   }
   out.push(v);
@@ -228,7 +228,10 @@ export async function buildEnvelope(
 
   const bodyLength = NONCE + body.length + TAG;
   if (bodyLength > 0xffff) {
-    throw new CardLogError('CARD_FULL', 'This record is too large for the card.');
+    throw new CardLogError(
+      'CARD_FULL',
+      'This record is too large for the card.',
+    );
   }
   const header = headerBytes(flags, seq, bodyLength, unitKey.keyId);
   const nonce = input.nonce ?? (await randomBytes(NONCE));
@@ -308,7 +311,9 @@ function parseHeader(b: Uint8Array): ParsedHeader | null {
     return null;
   }
   const head = b.subarray(0, 9 + keyLen);
-  if (!sameBytes(sha256(head).subarray(0, CHECK), b.subarray(9 + keyLen, length))) {
+  if (
+    !sameBytes(sha256(head).subarray(0, CHECK), b.subarray(9 + keyLen, length))
+  ) {
     return null;
   }
   return {
@@ -415,11 +420,9 @@ export function readRecordLog(
     const nonce = bytes.subarray(header.length, header.length + NONCE);
     let body: Uint8Array;
     try {
-      body = xchacha20poly1305(
-        key.key,
-        nonce,
-        concat([head, cardUid]),
-      ).decrypt(bytes.subarray(header.length + NONCE));
+      body = xchacha20poly1305(key.key, nonce, concat([head, cardUid])).decrypt(
+        bytes.subarray(header.length + NONCE),
+      );
     } catch {
       // Torn write, another card's envelope, or tampering.
       problems.push({ kind: 'UNREADABLE_RECORD', record: i });

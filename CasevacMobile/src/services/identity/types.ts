@@ -36,6 +36,8 @@ export interface CredentialRecord {
   /** ISO-8601 UTC. */
   issuedAt: string;
   revokedAt: string | null;
+  /** Signed credential text (as in the wristband QR); ACTIVE credentials only. */
+  payload?: string | null;
 }
 
 export type BloodGroup = 'UNKNOWN' | 'A' | 'B' | 'AB' | 'O';
@@ -94,6 +96,10 @@ export interface IdentityDirectory {
   info(): Promise<DirectoryInfo>;
   findCredential(credentialId: string): Promise<CredentialRecord | null>;
   findPatient(patientId: string): Promise<PatientIdentity | null>;
+  /** The signed credential text of the patient's ACTIVE credential, if sent. */
+  activeCredentialPayload?(patientId: string): Promise<string | null>;
+  /** True when the dashboard withdrew this NFC card (lost, replaced). UID in hex. */
+  isCardWithdrawn?(uidHex: string): Promise<boolean>;
   /** Exact match on the registrar display ID (e.g. PAT-00012), case-insensitive. */
   findPatientByDisplayId(displayId: string): Promise<PatientIdentity | null>;
   /**

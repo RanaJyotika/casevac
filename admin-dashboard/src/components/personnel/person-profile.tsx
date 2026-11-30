@@ -8,7 +8,8 @@ import {
 } from "@/app/actions/identity-actions";
 import { revokeCardAction } from "@/app/actions/card-actions";
 import { issueMobileLoginAction, revokeMobileLoginAction } from "@/app/actions/mobile-access-actions";
-import { CardWriter } from "@/components/nfc/card-writer";
+import { WriteCardLink } from "@/components/nfc/card-writer";
+import { EvacuationFlowPanel } from "@/components/nfc/evacuation-flow";
 import { IssueMobileLoginButton } from "@/components/mobile/issue-mobile-login";
 import { PasswordReveal } from "@/components/mobile/password-reveal";
 import { QrImage } from "@/components/qr/qr-image";
@@ -34,14 +35,19 @@ import {
   type MobileAccountView,
 } from "@/lib/services/mobile-access-service";
 import { formatUid, listCardsForPerson } from "@/lib/services/card-service";
+import { getMedicalHistory, type MedicalHistory } from "@/lib/services/medical-history-service";
+import { getEvacuationFlow, type EvacuationFlow } from "@/lib/services/evacuation-flow-service";
+import { MedicalHistoryPanel } from "./medical-history";
 import { getPersonProfile, type PersonProfile } from "@/lib/services/personnel-service";
 
 type MobileAccess = { current: MobileAccountView | null; history: MobileAccountView[] };
 
-/** Where the browser finds the card writer on the admin's own PC. */
-const CARD_WRITER_URL = process.env.CASEVAC_CARD_WRITER_URL?.trim() || "http://127.0.0.1:47121";
-
-export type PersonProfileView = PersonProfile & { mobileAccess: MobileAccess | null; cards: NfcCard[] };
+export type PersonProfileView = PersonProfile & {
+  mobileAccess: MobileAccess | null;
+  cards: NfcCard[];
+  medicalHistory: MedicalHistory | null;
+  evacuationFlow: EvacuationFlow | null;
+};
 
 /** Loads everything the profile view needs, or null when the person does not exist. */
 export async function loadPersonProfileView(id: string): Promise<PersonProfileView | null> {
@@ -50,7 +56,10 @@ export async function loadPersonProfileView(id: string): Promise<PersonProfileVi
   const soldier = profile.person.category === "SOLDIER";
   const mobileAccess = soldier ? null : await getMobileAccessForPerson(profile.person.id);
   const cards = soldier ? await listCardsForPerson(profile.person.id) : [];
-  return { ...profile, mobileAccess, cards };
+  const [medicalHistory, evacuationFlow] = soldier
+    ? await Promise.all([getMedicalHistory(profile.person.id), getEvacuationFlow(profile.person.id)])
+    : [null, null];
+  return { ...profile, mobileAccess, cards, medicalHistory, evacuationFlow };
 }
 
 /** ID, record status and role badge shown under the person's name. */
@@ -66,8 +75,18 @@ export function PersonProfileSummary({ person }: { person: PersonRecord }) {
 
 /** The full profile body, shared by the profile page and the directory modal. */
 export function PersonProfileDetails({ view }: { view: PersonProfileView }) {
-  const { person, credentials, teams, mobileAccess, cards } = view;
-  if (person.category === "SOLDIER") return <SoldierProfile person={person} credentials={credentials} cards={cards} />;
+  const { person, credentials, teams, mobileAccess, cards, medicalHistory, evacuationFlow } = view;
+  if (person.category === "SOLDIER") {
+    return (
+      <SoldierProfile
+        person={person}
+        credentials={credentials}
+        cards={cards}
+        medicalHistory={medicalHistory}
+        evacuationFlow={evacuationFlow}
+      />
+    );
+  }
   return (
     <StaffProfile
       person={person}
@@ -81,10 +100,14 @@ function SoldierProfile({
   person,
   credentials,
   cards,
+  medicalHistory,
+  evacuationFlow,
 }: {
   person: SoldierRecord;
   credentials: IdentityCredential[];
   cards: NfcCard[];
+  medicalHistory: MedicalHistory | null;
+  evacuationFlow: EvacuationFlow | null;
 }) {
   const s = person.soldier;
   const active = credentials.find(c => c.status === "ACTIVE") ?? null;
@@ -126,7 +149,7 @@ function SoldierProfile({
               { label: "Rank", value: person.rank },
               { label: "Unit / formation", value: person.unit },
               { label: "Date of birth", value: s.dateOfBirth ? formatDate(s.dateOfBirth) : "" },
-              { label: "Sex", value: s.sex === "NOT_RECORDED" ? "" : SEX_OPTIONS[s.sex] },
+              { label: "Gender", value: s.sex === "NOT_RECORDED" ? "" : SEX_OPTIONS[s.sex] },
               {
                 label: "Blood group / Rh",
                 value: s.bloodGroup === "UNKNOWN" && s.rhFactor === "UNKNOWN" ? "" : `${BLOOD_GROUP_OPTIONS[s.bloodGroup]} · ${RH_OPTIONS[s.rhFactor]}`,
@@ -238,6 +261,10 @@ function SoldierProfile({
         </Panel>
       </div>
 
+      {evacuationFlow ? <EvacuationFlowPanel flow={evacuationFlow} /> : null}
+
+      {medicalHistory ? <MedicalHistoryPanel history={medicalHistory} /> : null}
+
       <NfcCardPanel person={person} activeCredential={active} cards={cards} />
 
       <Panel title="QR issuance history">
@@ -342,7 +369,15 @@ function NfcCardPanel({
         </div>
         <div className="min-w-0 flex-[1_1_320px]">
           {canWrite ? (
-            <CardWriter personId={person.id} writerUrl={CARD_WRITER_URL} replacing={current !== null} />
+            <div className="flex flex-col gap-2 rounded-md border border-line-soft bg-canvas p-4 text-sm text-ink-2">
+              <p>
+                Opens the card writing page: connect the USB reader, place a blank card, and it is written and checked
+                by itself.
+              </p>
+              <div>
+                <WriteCardLink personId={person.id} replacing={current !== null} />
+              </div>
+            </div>
           ) : (
             <Alert tone="info" title="Cannot write a card yet">
               {keys === null
@@ -520,7 +555,17 @@ function MobileLoginPanel({
                 label: "Last station signed in at",
                 value: current.lastStation ? LOGIN_STATION_LABEL[current.lastStation] : "",
               },
-              { label: "Password", value: <PasswordReveal personId={person.id} viewable={current.passwordViewable} />, wide: true },
+              {
+                label: "Password",
+                value: (
+                  <PasswordReveal
+                    personId={person.id}
+                    viewable={current.passwordViewable}
+                    changedByMedicAt={current.passwordChangedAt ?? null}
+                  />
+                ),
+                wide: true,
+              },
               { label: "Issued", value: `${formatDateTime(current.issuedAt)} by ${current.issuedBy}` },
               { label: "First sign-in (online)", value: formatDateTime(current.firstLoginAt) },
               { label: "Last online sign-in", value: formatDateTime(current.lastOnlineLoginAt) },

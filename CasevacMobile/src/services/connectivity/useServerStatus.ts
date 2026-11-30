@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import { getDefaultAuthDeps } from '../auth/signIn';
 import type { ServerClient } from '../auth/serverClient';
+import { subscribeServerUrl } from './serverAddress';
 
 export type ServerStatus = 'checking' | 'online' | 'offline';
 
@@ -37,9 +38,15 @@ export function useServerStatus(
       );
     check();
     const id = setInterval(check, intervalMs);
+    // A new server address (login screen) is checked at once.
+    const unsubscribe = subscribeServerUrl(() => {
+      setStatus('checking');
+      check();
+    });
     return () => {
       cancelled = true;
       clearInterval(id);
+      unsubscribe();
     };
   }, [server, intervalMs]);
 

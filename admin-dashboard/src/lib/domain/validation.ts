@@ -201,7 +201,7 @@ export function validateSoldier(input: SoldierInput, opts: { requireServiceNumbe
   const rank = c.text("rank", input.rank, { label: "Rank", required: true, max: 40 });
   const unit = c.text("unit", input.unit, { label: "Unit / formation", required: true, max: 80 });
   const dateOfBirth = validateDateOfBirth(c, input.dateOfBirth);
-  const sex = c.choice("sex", input.sex, SEX_OPTIONS, "NOT_RECORDED", "Sex");
+  const sex = c.choice("sex", input.sex, SEX_OPTIONS, "NOT_RECORDED", "Gender");
   const bloodGroup = c.choice("bloodGroup", input.bloodGroup, BLOOD_GROUP_OPTIONS, "UNKNOWN", "Blood group");
   const rhFactor = c.choice("rhFactor", input.rhFactor, RH_OPTIONS, "UNKNOWN", "Rh factor");
   const medicalCategory = c.text("medicalCategory", input.medicalCategory, { label: "Medical category", max: 40 });

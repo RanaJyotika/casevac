@@ -62,6 +62,12 @@ export interface DirectoryCredential {
   issuedAt: string;
   /** Set for REVOKED / REPLACED credentials. */
   revokedAt: string | null;
+  /**
+   * The signed credential text, for ACTIVE credentials only — the same text
+   * printed in the wristband QR (not secret; any change breaks its
+   * signature). Lets a tablet put the patient's identity on a demo NFC card.
+   */
+  payload?: string;
 }
 
 export interface IdentityDirectory {
@@ -112,6 +118,7 @@ export async function buildIdentityDirectory(): Promise<IdentityDirectory> {
       status: c.status,
       issuedAt: c.issuedAt,
       revokedAt: c.revokedAt,
+      ...(c.status === "ACTIVE" ? { payload: c.payload } : {}),
     });
     if (c.status === "ACTIVE" && p.status === "ACTIVE") patientIds.add(p.id);
   }

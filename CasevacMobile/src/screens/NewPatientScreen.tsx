@@ -1,13 +1,20 @@
 /**
  * First screen of a new patient tab (＋): identify the next casualty —
- * scan their wristband, search their ID, or register them by hand. The tab
+ * tap their NFC card, scan their wristband, search their ID, or register
+ * them by hand. The tab
  * then follows the usual flow (Patient Identification → Start Evacuation …).
  */
 import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { APP_BRAND } from '../brand';
-import { AppHeader, IdSearch, RegisterBar, ScanCard } from '../components';
+import {
+  AppHeader,
+  IdSearch,
+  RegisterBar,
+  ScanCard,
+  TapCardTile,
+} from '../components';
 import { getActiveIdentityDirectory } from '../services/identity/provisioningStore';
 import type { ManualIdentification } from '../services/identity/manualLookup';
 import type { IdentityDirectory } from '../services/identity/types';
@@ -18,6 +25,7 @@ export function NewPatientScreen({
   number,
   onBack,
   onScanPatient,
+  onTapCard,
   onPatientIdentified,
   onRegisterPatient,
   directory,
@@ -26,6 +34,7 @@ export function NewPatientScreen({
   number: number;
   onBack: () => void;
   onScanPatient: () => void;
+  onTapCard?: () => void;
   onPatientIdentified: (result: ManualIdentification) => void;
   onRegisterPatient: (link: FieldLink) => void;
   directory?: IdentityDirectory;
@@ -47,6 +56,7 @@ export function NewPatientScreen({
           their own tabs.
         </Text>
         <View style={styles.card}>
+          {onTapCard ? <TapCardTile onPress={onTapCard} /> : null}
           <ScanCard onPress={onScanPatient} />
           <IdSearch
             directory={patients}

@@ -226,6 +226,7 @@ const ACCOUNT_COLUMNS = [
   "id", "person_id", "user_id", "password_hash", "password_salt", "password_vault", "status", "station",
   "last_station", "issued_at", "issued_by", "first_login_at", "last_online_login_at", "last_offline_login_at",
   "online_login_count", "offline_login_count", "last_device", "revoked_at", "revoked_by", "revocation_reason",
+  "password_changed_at",
 ] as const;
 
 interface AccountRow {
@@ -249,6 +250,7 @@ interface AccountRow {
   revoked_at: Timestamp;
   revoked_by: string | null;
   revocation_reason: string | null;
+  password_changed_at: Timestamp;
 }
 
 function accountFromRow(r: AccountRow): MobileLoginAccount {
@@ -273,6 +275,7 @@ function accountFromRow(r: AccountRow): MobileLoginAccount {
     revokedAt: iso(r.revoked_at),
     revokedBy: r.revoked_by,
     revocationReason: r.revocation_reason,
+    passwordChangedAt: iso(r.password_changed_at),
   };
 }
 
@@ -281,7 +284,7 @@ function accountValues(a: MobileLoginAccount): unknown[] {
     a.id, a.personId, a.userId, a.passwordHash, a.passwordSalt, a.passwordVault ?? null, a.status,
     a.station ?? null, a.lastStation ?? null, a.issuedAt, a.issuedBy, a.firstLoginAt, a.lastOnlineLoginAt,
     a.lastOfflineLoginAt, a.onlineLoginCount, a.offlineLoginCount, a.lastDevice, a.revokedAt, a.revokedBy,
-    a.revocationReason,
+    a.revocationReason, a.passwordChangedAt ?? null,
   ];
 }
 

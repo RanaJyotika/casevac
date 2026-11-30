@@ -42,6 +42,11 @@ import {
   UserIcon,
 } from '../components';
 import { RadarBackdrop } from '../components/RadarBackdrop';
+import { ServerAddressPanel } from '../components/ServerAddressPanel';
+import {
+  getServerUrl,
+  subscribeServerUrl,
+} from '../services/connectivity/serverAddress';
 import {
   getDefaultAuthDeps,
   signIn,
@@ -102,23 +107,34 @@ export function LoginScreen({
   const [submitting, setSubmitting] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
   const [connectivity, setConnectivity] = useState<Connectivity>('checking');
+  const [serverUrl, setServerUrlState] = useState(getServerUrl());
+  const [showServer, setShowServer] = useState(false);
   const deps = authDeps ?? getDefaultAuthDeps();
 
-  // Check the base server once; when reachable, report offline sign-ins and
-  // drop saved copies the dashboard has revoked.
+  // Check the base server on opening and whenever its address changes; when
+  // reachable, report offline sign-ins and drop saved copies the dashboard
+  // has revoked.
   useEffect(() => {
     let cancelled = false;
-    deps.server.isReachable().then(reachable => {
-      if (cancelled) {
-        return;
-      }
-      setConnectivity(reachable ? 'online' : 'offline');
-      if (reachable) {
-        syncSavedSignIns(deps);
-      }
+    const check = () =>
+      deps.server.isReachable().then(reachable => {
+        if (cancelled) {
+          return;
+        }
+        setConnectivity(reachable ? 'online' : 'offline');
+        if (reachable) {
+          syncSavedSignIns(deps);
+        }
+      });
+    check();
+    const unsubscribe = subscribeServerUrl(url => {
+      setServerUrlState(url);
+      setConnectivity('checking');
+      check();
     });
     return () => {
       cancelled = true;
+      unsubscribe();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per mount
   }, []);
@@ -270,9 +286,11 @@ export function LoginScreen({
             ]}
           >
             <View style={styles.statusRow}>
-              <View
-                accessible
-                accessibilityLabel={`Status: ${connectivityLabel}`}
+              <Pressable
+                onPress={() => setShowServer(open => !open)}
+                accessibilityRole="button"
+                accessibilityLabel={`Status: ${connectivityLabel}. Server ${serverUrl}`}
+                accessibilityHint="Change the dashboard server address"
                 style={styles.connectivityChip}
               >
                 <Icon
@@ -281,10 +299,15 @@ export function LoginScreen({
                   color={colors.textMuted}
                 />
                 <Text style={styles.connectivityLabel}>
-                  {connectivityLabel}
+                  {connectivityLabel} · {serverUrl.replace(/^https?:\/\//, '')}
                 </Text>
-              </View>
+              </Pressable>
             </View>
+            {showServer ? (
+              <View style={styles.serverPanel}>
+                <ServerAddressPanel onDone={() => setShowServer(false)} />
+              </View>
+            ) : null}
 
             <View style={styles.formCenter}>
               <View style={styles.formBox}>
@@ -639,6 +662,12 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     flexDirection: 'row',
     justifyContent: 'flex-end',
+  },
+  serverPanel: {
+    alignSelf: 'flex-end',
+    width: '100%',
+    maxWidth: 480,
+    marginTop: 8,
   },
   connectivityChip: {
     flexDirection: 'row',

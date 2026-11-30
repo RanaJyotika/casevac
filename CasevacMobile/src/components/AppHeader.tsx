@@ -9,6 +9,7 @@ import {
 import {
   usePatientHeaderActions,
   usePatientStrip,
+  useSaveToCard,
 } from '../navigation/patientStripContext';
 import {
   colors,
@@ -44,6 +45,7 @@ export function AppHeader({
 }: AppHeaderProps) {
   const strip = usePatientStrip();
   const actions = usePatientHeaderActions();
+  const saveToCard = useSaveToCard();
   const { width } = useWindowDimensions();
   const iconOnly = width < ICON_ONLY_BELOW;
   return (
@@ -78,6 +80,23 @@ export function AppHeader({
             ) : null}
           </View>
           {right}
+          {saveToCard ? (
+            <Pressable
+              onPress={saveToCard}
+              accessibilityRole="button"
+              accessibilityLabel="Save to card"
+              accessibilityHint="Write the steps saved so far onto the patient's NFC card"
+              style={({ pressed }) => [
+                styles.action,
+                pressed && styles.actionPressed,
+              ]}
+            >
+              <Icon name="nfc" size={20} color={colors.primary} />
+              {iconOnly ? null : (
+                <Text style={styles.actionText}>Save to card</Text>
+              )}
+            </Pressable>
+          ) : null}
           {actions ? (
             <View style={styles.actions}>
               {actions.onNew ? (

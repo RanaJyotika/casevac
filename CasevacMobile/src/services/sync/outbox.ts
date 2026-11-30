@@ -31,6 +31,7 @@ import {
   type FieldRegistry,
 } from '../patients/fieldRegistry';
 import { getTransferLog, type TransferLog } from '../transfer/transferLog';
+import { getCardActivityLog, type CardActivityLog } from '../card/cardActivity';
 import { randomUuid, type DeviceIdentity } from '../transfer/deviceKey';
 import {
   contentHash,
@@ -47,6 +48,7 @@ export interface FormSources {
   evacuations?: Pick<EvacuationStore, 'list'>;
   fieldRegistry?: Pick<FieldRegistry, 'list'>;
   transferLog?: Pick<TransferLog, 'received'>;
+  cardActivity?: Pick<CardActivityLog, 'list'>;
 }
 
 /** One saved form, ready to become an event. */
@@ -72,8 +74,7 @@ export function casualtyIdFor(keys: readonly string[]): string {
   if (uuid) {
     return uuid.toLowerCase();
   }
-  const named =
-    keys.find(k => /^(PAT|TEMP)-/i.test(k)) ?? keys[0] ?? 'UNKNOWN';
+  const named = keys.find(k => /^(PAT|TEMP)-/i.test(k)) ?? keys[0] ?? 'UNKNOWN';
   return uuidFromName('casualty', named.toUpperCase());
 }
 
@@ -92,7 +93,13 @@ const ORDER: Record<string, number> = {
   'interventions.recorded': 2,
   'handover.recorded': 3,
   'evacuation.recorded': 4,
+  'card.read': 5,
+  'card.written': 6,
 };
+
+/** Card taps are logged as events too, but are not patient records. */
+export const isCardActivity = (type: string): boolean =>
+  type.startsWith('card.');
 
 /** Every form saved on this tablet that is this tablet's to send. */
 export async function collectLocalForms(
@@ -105,6 +112,7 @@ export async function collectLocalForms(
     evacuations,
     patients,
     received,
+    cardTaps,
   ] = await Promise.all([
     (sources.assessments ?? getAssessmentStore()).list(),
     (sources.interventions ?? getInterventionsStore()).list(),
@@ -112,6 +120,7 @@ export async function collectLocalForms(
     (sources.evacuations ?? getEvacuationStore()).list(),
     (sources.fieldRegistry ?? getFieldRegistry()).list(),
     (sources.transferLog ?? getTransferLog()).received(),
+    (sources.cardActivity ?? getCardActivityLog()).list(),
   ]);
 
   // Evacuations received from another tablet, and when they arrived.
@@ -208,6 +217,25 @@ export async function collectLocalForms(
     });
   }
 
+  // Every card tap (Phase 4): who, which card, which records, when.
+  for (const c of cardTaps) {
+    forms.push({
+      key: `card:${c.id}`,
+      type: c.action === 'WRITE' ? 'card.written' : 'card.read',
+      casualtyId: c.patientId
+        ? c.patientId.toLowerCase()
+        : casualtyIdFor(
+            c.patientKeys.length
+              ? c.patientKeys
+              : [`CARD-${c.cardUid || 'UNKNOWN'}`],
+          ),
+      episodeId: c.assessmentId ? episodeIdFor(c.assessmentId) : null,
+      authorId: authorIdOf(c.medicId),
+      payload: { ...c },
+      savedAt: c.at,
+    });
+  }
+
   return forms
     .map(f => {
       // Exactly what JSON will carry: drops undefined, NaN → null.
@@ -230,6 +258,9 @@ export function countUnsynced(
   forms: readonly LocalForm[],
 ): number {
   return forms.filter(f => {
+    if (isCardActivity(f.type)) {
+      return false; // a log of taps, not a patient record
+    }
     const entry = state.ledger[f.key];
     return !entry || !entry.confirmed || entry.hash !== f.hash;
   }).length;

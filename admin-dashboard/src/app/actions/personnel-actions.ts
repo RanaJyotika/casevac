@@ -52,7 +52,8 @@ export async function registerSoldierAction(_prev: ActionState, formData: FormDa
   const result = await registerSoldier({ ...values, status: "ACTIVE" }, actor);
   if (!result.ok) return errorState(result, values);
   revalidatePath("/", "layout");
-  redirect(`/personnel/${result.value.person.id}?notice=registered`);
+  // Straight on to step 2: writing the NFC card (the page offers "skip").
+  redirect(`/personnel/${result.value.person.id}/card?new=1`);
 }
 
 export async function registerStaffAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

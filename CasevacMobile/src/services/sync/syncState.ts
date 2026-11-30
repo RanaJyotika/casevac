@@ -13,7 +13,12 @@
  *   registration   result of registering this tablet at an online sign-in
  *
  * Events pulled from other tablets are kept separately (INBOX_KEY).
+ *
+ * Every change goes through withSyncStateLock (update / updateAsync): a card
+ * write, a card read queuing relayed events and a sync run can overlap, and
+ * each must start from the other's saved result, never overwrite it.
  */
+import { EventArchive } from './eventArchive';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { PulledEvent, SyncEvent } from './protocol';
 
@@ -60,6 +65,11 @@ export interface SyncState {
   lastSyncedAt: string | null;
   clockOffsetMs: number;
   registration: Registration | null;
+  /**
+   * Version of the identity directory + keys last downloaded while online
+   * (absent until the first refresh; sign-in downloads keep working as before).
+   */
+  provisioningVersion?: string;
 }
 
 export const emptySyncState = (): SyncState => ({
@@ -76,6 +86,18 @@ export const emptySyncState = (): SyncState => ({
 
 export const canSync = (registration: Registration | null): boolean =>
   registration?.status === 'REGISTERED' || registration?.status === 'UPDATED';
+
+let lockChain: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `fn` alone among sync-state changes (one queue for the whole app).
+ * Inside, use load() / save() — never update(), which would wait for itself.
+ */
+export function withSyncStateLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = lockChain.then(fn, fn);
+  lockChain = run.catch(() => undefined);
+  return run;
+}
 
 export class SyncStateStore {
   constructor(private readonly storage: KeyValueStorage = AsyncStorage) {}
@@ -94,12 +116,25 @@ export class SyncStateStore {
 
   async save(state: SyncState): Promise<void> {
     await this.storage.setItem(STATE_KEY, JSON.stringify(state));
+    // Keep every signed event: NFC cards need them after the server confirmed them.
+    await new EventArchive(this.storage).remember(
+      state.outbox.map(o => o.event),
+    );
   }
 
-  async update(change: (state: SyncState) => SyncState): Promise<SyncState> {
-    const next = change(await this.load());
-    await this.save(next);
-    return next;
+  /** Read, change and save in one locked step. */
+  update(change: (state: SyncState) => SyncState): Promise<SyncState> {
+    return this.updateAsync(async s => change(s));
+  }
+
+  updateAsync(
+    change: (state: SyncState) => Promise<SyncState>,
+  ): Promise<SyncState> {
+    return withSyncStateLock(async () => {
+      const next = await change(await this.load());
+      await this.save(next);
+      return next;
+    });
   }
 
   /** After an online sign-in: the server's answer about this tablet. */

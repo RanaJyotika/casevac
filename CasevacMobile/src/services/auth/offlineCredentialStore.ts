@@ -113,6 +113,25 @@ export class OfflineCredentialStore {
     return entry;
   }
 
+  /** After the medic changed their password online: the copy accepts the new one. */
+  async updatePassword(userId: string, password: string) {
+    const all = await this.readAll();
+    const key = normalise(userId);
+    const entry = all[key];
+    if (!entry) {
+      return null;
+    }
+    const salt = randomSalt();
+    all[key] = {
+      ...entry,
+      passwordHash: await hash(password, salt, PBKDF2_ITERATIONS),
+      salt,
+      iterations: PBKDF2_ITERATIONS,
+    };
+    await this.writeAll(all);
+    return all[key];
+  }
+
   async passwordMatches(entry: CachedAccount, password: string) {
     const actual = await hash(password, entry.salt, entry.iterations);
     return constantTimeEqual(actual, entry.passwordHash);

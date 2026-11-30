@@ -3,7 +3,8 @@
  * Every call has a timeout; "unreachable" means the tablet should work offline.
  */
 import { Platform } from 'react-native';
-import { SERVER_TIMEOUT_MS, SERVER_URL } from '../../config';
+import { SERVER_TIMEOUT_MS } from '../../config';
+import { getServerUrl } from '../connectivity/serverAddress';
 import type { RawProvisioning } from '../identity/provisioningStore';
 import type { LoginStation } from './station';
 import type { MobileProfile, ServerSignInError } from './types';
@@ -42,8 +43,26 @@ export interface SyncItem {
   offlineLogins?: { count: number; lastAt: string | null };
 }
 
+export type ChangePasswordError =
+  | 'INVALID_CREDENTIALS'
+  | 'ACCOUNT_DISABLED'
+  | 'WEAK_PASSWORD'
+  | 'RATE_LIMITED'
+  | 'BAD_REQUEST';
+
+export type ServerChangePasswordResult =
+  | { kind: 'ok' }
+  | { kind: 'rejected'; error: ChangePasswordError; message: string }
+  | { kind: 'unreachable' };
+
 export interface ServerClient {
   isReachable(): Promise<boolean>;
+  /** The medic sets their own password (optional: test doubles may omit it). */
+  changePassword?(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<ServerChangePasswordResult>;
   signIn(
     userId: string,
     password: string,
@@ -103,9 +122,11 @@ function readDevice(
 }
 
 export function createServerClient(
-  baseUrl = SERVER_URL,
+  /** Fixed address (tests), or read at send time (default: the saved setting). */
+  baseUrl: string | (() => string) = getServerUrl,
   timeoutMs = SERVER_TIMEOUT_MS,
 ): ServerClient {
+  const base = () => (typeof baseUrl === 'function' ? baseUrl() : baseUrl);
   const json = (body: unknown): RequestInit => ({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -117,10 +138,50 @@ export function createServerClient(
       const res = await request(
         '/api/mobile/health',
         { method: 'GET' },
-        baseUrl,
+        base(),
         timeoutMs,
       );
       return !!res && res.ok;
+    },
+
+    async changePassword(userId, currentPassword, newPassword) {
+      const res = await request(
+        '/api/mobile/auth/change-password',
+        json({ userId, currentPassword, newPassword }),
+        base(),
+        timeoutMs,
+      );
+      if (!res) {
+        return { kind: 'unreachable' };
+      }
+      let body: Record<string, unknown> = {};
+      try {
+        body = await res.json();
+      } catch {
+        return { kind: 'unreachable' };
+      }
+      if (res.ok && body.ok === true) {
+        return { kind: 'ok' };
+      }
+      const known: ChangePasswordError[] = [
+        'INVALID_CREDENTIALS',
+        'ACCOUNT_DISABLED',
+        'WEAK_PASSWORD',
+        'RATE_LIMITED',
+        'BAD_REQUEST',
+      ];
+      const error = body.error as ChangePasswordError;
+      if (!known.includes(error)) {
+        return { kind: 'unreachable' };
+      }
+      return {
+        kind: 'rejected',
+        error,
+        message:
+          typeof body.message === 'string'
+            ? body.message
+            : 'The server refused the new password.',
+      };
     },
 
     async signIn(userId, password, offlineLogins, station, device) {
@@ -134,7 +195,7 @@ export function createServerClient(
           offlineLogins,
           ...(device ?? {}),
         }),
-        baseUrl,
+        base(),
         timeoutMs,
       );
       if (!res) {
@@ -179,7 +240,7 @@ export function createServerClient(
       const res = await request(
         '/api/mobile/auth/sync',
         json({ device: deviceLabel(), accounts: items }),
-        baseUrl,
+        base(),
         timeoutMs,
       );
       if (!res || !res.ok) {

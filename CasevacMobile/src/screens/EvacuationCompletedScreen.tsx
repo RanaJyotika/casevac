@@ -4,7 +4,8 @@
  * Opens after Save on Prepare Evacuation (9). Confirms the record is
  * complete and handed over (read only), shows whether it has reached the next
  * team's tablet yet, and offers:
- *   Hand over to next team (QR / Bluetooth) · Summary of total evacuation ·
+ *   Write to patient card (NFC) · Hand over to next team (QR / Bluetooth) ·
+ *   Summary of total evacuation ·
  *   Track case · Generate report · Record next casualty
  * Delivery is shown only as confirmed by the receiving tablet's receipt —
  * never "sent" as "received".
@@ -20,6 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { APP_BRAND } from '../brand';
+import { canHaveCard, CardTapSheet } from '../components/CardTapSheet';
 import {
   AppHeader,
   EvacuationBadge,
@@ -43,13 +45,15 @@ import {
   type PatientHistoryStore,
 } from '../services/patients/historyStore';
 import {
+  channelLabel,
   getTransferLog,
   type SentTransfer,
   type TransferLog,
 } from '../services/transfer/transferLog';
 import { colors, layout, radius, spacing, typography } from '../theme/tokens';
+import type { Facility } from '../services/sync/protocol';
 import { formatDateTime } from '../utils/format';
-import type { AssessmentPatient } from './AssessmentScreen';
+import { patientLabel, type AssessmentPatient } from './AssessmentScreen';
 
 interface EvacuationCompletedScreenProps {
   patient: AssessmentPatient;
@@ -58,6 +62,9 @@ interface EvacuationCompletedScreenProps {
   onSummary: (entry: HistoryEntry) => void;
   onNextCasualty: () => void;
   onHome: () => void;
+  /** Signed-in medic and station: enable "Write to patient card" (NFC). */
+  medicId?: string;
+  facility?: Facility;
   /** Injected in tests. */
   evacuationStore?: EvacuationStore;
   historyStore?: PatientHistoryStore;
@@ -77,6 +84,8 @@ export function EvacuationCompletedScreen({
   onSummary,
   onNextCasualty,
   onHome,
+  medicId,
+  facility,
   evacuationStore,
   historyStore,
   log,
@@ -89,6 +98,8 @@ export function EvacuationCompletedScreen({
     undefined,
   );
   const [entry, setEntry] = useState<HistoryEntry | null>(null);
+  const [cardOpen, setCardOpen] = useState(false);
+  const [cardWrites, setCardWrites] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -108,7 +119,7 @@ export function EvacuationCompletedScreen({
     return () => {
       cancelled = true;
     };
-  }, [assessmentId, evacuationStore, historyStore, transfers]);
+  }, [assessmentId, evacuationStore, historyStore, transfers, cardWrites]);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -152,7 +163,16 @@ export function EvacuationCompletedScreen({
         </View>
 
         {/* Has it reached the next team's tablet? */}
-        {transfer === undefined ? null : transfer?.status === 'RECEIVED' ? (
+        {transfer === undefined ? null : transfer?.channel === 'NFC' &&
+          transfer.status === 'SENT' ? (
+          <View style={styles.transferOk}>
+            <Icon name="nfc" size={22} color={colors.success} />
+            <Text style={styles.transferText}>
+              Written to the patient card · {formatDateTime(transfer.sentAt)}.
+              The next team taps the card to read it.
+            </Text>
+          </View>
+        ) : transfer?.status === 'RECEIVED' ? (
           <View style={styles.transferOk}>
             <Icon name="check" size={22} color={colors.success} />
             <Text style={styles.transferText}>
@@ -160,7 +180,7 @@ export function EvacuationCompletedScreen({
               {transfer.receiverName ? `${transfer.receiverName} ` : ''}(
               {transfer.receiverId}) ·{' '}
               {transfer.receivedAt ? formatDateTime(transfer.receivedAt) : ''} ·{' '}
-              {transfer.channel === 'QR' ? 'QR' : 'Bluetooth'}
+              {channelLabel(transfer.channel)}
             </Text>
           </View>
         ) : transfer?.status === 'SENT' ? (
@@ -173,15 +193,47 @@ export function EvacuationCompletedScreen({
           <Notice
             tone="warning"
             title="Not yet on the next team’s tablet"
-            message="Hand the record over by QR or Bluetooth so the next team can continue care."
+            message="Write it to the patient card, or hand it over by QR or Bluetooth, so the next team can continue care."
           />
         )}
 
-        <PrimaryButton
-          title="Hand over to next team"
-          onPress={onHandOver}
-          accessibilityHint="Send this record to the next team's tablet by QR or Bluetooth"
-        />
+        {medicId && facility && canHaveCard(patient.keys) ? (
+          <>
+            <PrimaryButton
+              title="Write to patient card (NFC)"
+              onPress={() => setCardOpen(true)}
+              accessibilityHint="Saves this evacuation on the patient's card for the next team"
+            />
+            <SecondaryButton
+              title="Hand over to next team"
+              icon={
+                <Icon name="handover" size={20} color={colors.textPrimary} />
+              }
+              onPress={onHandOver}
+              accessibilityHint="Send this record to the next team's tablet by QR or Bluetooth"
+            />
+            <CardTapSheet
+              visible={cardOpen}
+              purpose={{
+                kind: 'write',
+                assessmentId,
+                patientKeys: patient.keys,
+                patientLabel: patientLabel(patient),
+                handover: true,
+              }}
+              medicId={medicId}
+              facility={facility}
+              onClose={() => setCardOpen(false)}
+              onWritten={() => setCardWrites(n => n + 1)}
+            />
+          </>
+        ) : (
+          <PrimaryButton
+            title="Hand over to next team"
+            onPress={onHandOver}
+            accessibilityHint="Send this record to the next team's tablet by QR or Bluetooth"
+          />
+        )}
 
         <View style={[styles.grid, wide && styles.gridWide]}>
           <View style={wide ? styles.cell : undefined}>

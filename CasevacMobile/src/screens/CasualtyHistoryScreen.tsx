@@ -16,13 +16,7 @@
  * "Pending", values not recorded read "Not recorded".
  */
 import React, { useEffect, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { APP_BRAND } from '../brand';
 import {
@@ -92,9 +86,16 @@ function Step({ step, last }: { step: JourneyStep; last: boolean }) {
         .join(', ')}
     >
       <View style={styles.rail}>
-        <View style={[styles.node, step.done ? styles.nodeDone : styles.nodeTodo]}>
+        <View
+          style={[styles.node, step.done ? styles.nodeDone : styles.nodeTodo]}
+        >
           {step.done ? (
-            <Icon name="check" size={16} color={colors.onPrimary} strokeWidth={3} />
+            <Icon
+              name="check"
+              size={16}
+              color={colors.onPrimary}
+              strokeWidth={3}
+            />
           ) : null}
         </View>
         {!last ? (
@@ -153,6 +154,9 @@ function EvacuationRow({
         </View>
         <Text style={styles.stepMeta}>
           {formatDateTime(entry.at)} · by {entry.recordedBy}
+          {entry.source === 'SYNC'
+            ? ` · from sync (${entry.sourceDetail ?? 'another tablet'})`
+            : ''}
         </Text>
         {entry.detail ? (
           <Text style={styles.stepDetail} numberOfLines={2}>
@@ -271,7 +275,10 @@ export function CasualtyHistoryScreen({
             {current ? (
               <View style={styles.card}>
                 <View style={styles.stepHead}>
-                  <Text style={[styles.cardTitle, styles.flex]} accessibilityRole="header">
+                  <Text
+                    style={[styles.cardTitle, styles.flex]}
+                    accessibilityRole="header"
+                  >
                     This evacuation
                   </Text>
                   {current.triage ? (
@@ -365,7 +372,11 @@ const styles = StyleSheet.create({
   facts: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   fact: { flexBasis: 180, flexGrow: 1, gap: 2 },
   factLabel: { ...typography.caption, color: colors.textSecondary },
-  factValue: { ...typography.label, fontWeight: '700', color: colors.textPrimary },
+  factValue: {
+    ...typography.label,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
 
   step: { flexDirection: 'row', gap: spacing.md },
   rail: { width: 28, alignItems: 'center' },
@@ -391,7 +402,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  stepTitle: { ...typography.label, fontWeight: '700', color: colors.textPrimary },
+  stepTitle: {
+    ...typography.label,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
   stepMeta: { ...typography.caption, color: colors.textSecondary },
   stepDetail: { ...typography.body, color: colors.textPrimary },
 
@@ -405,7 +420,11 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     minHeight: 56,
   },
-  evacTitle: { ...typography.label, fontWeight: '700', color: colors.textPrimary },
+  evacTitle: {
+    ...typography.label,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
   currentTag: {
     paddingHorizontal: spacing.sm,
     paddingVertical: 2,
@@ -414,5 +433,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderStrong,
   },
-  currentTagText: { ...typography.caption, fontWeight: '700', color: colors.textPrimary },
+  currentTagText: {
+    ...typography.caption,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
 });

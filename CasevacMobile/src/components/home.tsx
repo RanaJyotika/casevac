@@ -153,6 +153,32 @@ export function PillToggle<T extends string>({
 
 /* ------------------------------ First actions ------------------------------ */
 
+/** Primary way to identify a casualty: their NFC patient card. */
+export function TapCardTile({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Tap patient card"
+      accessibilityHint="Read the casualty's NFC card: identity and earlier teams' records"
+      style={({ pressed }) => [styles.scan, pressed && styles.scanPressed]}
+    >
+      <View style={styles.scanIcon}>
+        <Icon name="nfc" size={34} color={colors.onPrimary} />
+      </View>
+      <View style={styles.flex}>
+        <Text style={styles.scanTitle}>Tap Patient Card</Text>
+        <Text style={styles.scanSubtitle}>
+          NFC · identity and earlier teams’ records, offline
+        </Text>
+      </View>
+      <View style={styles.scanChevron}>
+        <Icon name="chevronRight" size={22} color={colors.onPrimary} />
+      </View>
+    </Pressable>
+  );
+}
+
 export function ScanCard({ onPress }: { onPress: () => void }) {
   return (
     <Pressable

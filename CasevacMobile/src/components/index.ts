@@ -15,6 +15,7 @@ export {
   RecentRecordRows,
   RegisterBar,
   ScanCard,
+  TapCardTile,
   SnapshotTiles,
   StatusPill,
   TriagePill,

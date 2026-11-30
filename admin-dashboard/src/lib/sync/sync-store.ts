@@ -91,6 +91,20 @@ const eventFromRow = (r: EventRow): PulledEvent => ({
   signature: r.signature.toString("base64url"),
 });
 
+/** An event as stored, with where it came from. */
+export type StoredEvent = PulledEvent & {
+  receivedAt: string;
+  deviceUnit: string | null;
+  deviceLabel: string | null;
+  /**
+   * The tablet that pushed it. Differs from deviceId when another tablet
+   * relayed it after reading it from a patient card (Phase 3).
+   */
+  receivedVia?: string;
+  viaUnit?: string | null;
+  viaLabel?: string | null;
+};
+
 export class SyncStore {
   constructor(private readonly pool: pg.Pool) {}
 
@@ -226,6 +240,57 @@ export class SyncStore {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * Every event stored for these casualty IDs, oldest first, with when it
+   * reached the server and the tablet that wrote it (for the dashboard's
+   * medical history).
+   */
+  async listEventsForCasualties(casualtyIds: string[]): Promise<StoredEvent[]> {
+    if (casualtyIds.length === 0) return [];
+    return this.storedEvents("WHERE e.casualty_id = ANY($1::uuid[]) ORDER BY e.server_seq", [casualtyIds]);
+  }
+
+  /**
+   * NFC card taps (card.read / card.written, roadmap Phase 4), newest first,
+   * for the card activity log.
+   */
+  async listCardEvents(limit = 2000): Promise<StoredEvent[]> {
+    return this.storedEvents("WHERE e.type LIKE 'card.%' ORDER BY e.server_seq DESC LIMIT $1", [limit]);
+  }
+
+  /** Events with when they reached the server, the tablet that wrote them and the one that pushed them. */
+  private async storedEvents(where: string, values: unknown[]): Promise<StoredEvent[]> {
+    const { rows } = await this.pool.query<
+      EventRow & {
+        received_at: Date;
+        received_via: string;
+        device_unit: string | null;
+        device_label: string | null;
+        via_unit: string | null;
+        via_label: string | null;
+      }
+    >(
+      `SELECT e.server_seq, e.event_id, e.casualty_id, e.episode_id, e.type, e.schema_v, e.payload,
+              e.supersedes::text[] AS supersedes, e.author_id, e.facility, e.device_id, e.device_seq,
+              e.recorded_at, e.signature, e.received_at, e.received_via,
+              d.unit AS device_unit, d.label AS device_label, v.unit AS via_unit, v.label AS via_label
+       FROM event e
+       LEFT JOIN device d ON d.device_id = e.device_id
+       LEFT JOIN device v ON v.device_id = e.received_via
+       ${where}`,
+      values,
+    );
+    return rows.map(r => ({
+      ...eventFromRow(r),
+      receivedAt: r.received_at.toISOString(),
+      deviceUnit: r.device_unit,
+      deviceLabel: r.device_label,
+      receivedVia: r.received_via,
+      viaUnit: r.via_unit,
+      viaLabel: r.via_label,
+    }));
   }
 
   /**

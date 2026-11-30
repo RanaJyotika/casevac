@@ -34,6 +34,7 @@ import {
   Icon,
   RegisterBar,
   ScanCard,
+  TapCardTile,
   SecondaryButton,
   SnapshotTiles,
   TriageDonut,
@@ -61,6 +62,8 @@ import { formatTime } from '../utils/format';
 interface HomeScreenProps {
   clinician: Clinician;
   onScanPatient: () => void;
+  /** Tap an NFC patient card (identify + earlier records). */
+  onTapCard?: () => void;
   onPatientIdentified: (result: ManualIdentification) => void;
   /** Opens Register New Patient (optionally carrying a typed ID not found). */
   onRegisterPatient: (link: FieldLink) => void;
@@ -71,6 +74,8 @@ interface HomeScreenProps {
   /** My Recent Records → the casualty's history (read only). */
   onOpenRecord?: (row: CasualtySummary) => void;
   onSignOut: () => void;
+  /** Opens Change password (signed-in medics with a dashboard login). */
+  onChangePassword?: () => void;
   /** Injected in tests; defaults to the directory downloaded at sign-in. */
   directory?: IdentityDirectory;
 }
@@ -109,12 +114,14 @@ const comingNext = (title: string, what: string) =>
 export function HomeScreen({
   clinician,
   onScanPatient,
+  onTapCard,
   onPatientIdentified,
   onRegisterPatient,
   onReceivePatient,
   onContinueEvacuation,
   onOpenRecord,
   onSignOut,
+  onChangePassword,
   directory,
 }: HomeScreenProps) {
   const { width } = useWindowDimensions();
@@ -157,7 +164,25 @@ export function HomeScreen({
     [data, now],
   );
 
-  const openAccount = () => confirmLogOut(onSignOut);
+  // Change password only for a real dashboard login (not demo / emergency).
+  const canChangePassword =
+    !!onChangePassword &&
+    (clinician.signInMode === 'online' || clinician.signInMode === 'offline');
+  const openAccount = () => {
+    if (!canChangePassword) {
+      confirmLogOut(onSignOut);
+      return;
+    }
+    Alert.alert(clinician.displayName || clinician.id, clinician.id, [
+      { text: 'Change password', onPress: onChangePassword },
+      {
+        text: 'Log out',
+        style: 'destructive',
+        onPress: () => confirmLogOut(onSignOut),
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
 
   const onAlertAction = (alert: HomeAlert) => {
     if (alert.id === 'unsynced') {
@@ -182,6 +207,7 @@ export function HomeScreen({
 
   const actions = (
     <View style={styles.actionsCard}>
+      {onTapCard ? <TapCardTile onPress={onTapCard} /> : null}
       <ScanCard onPress={onScanPatient} />
       <IdSearch
         directory={identityDirectory}
@@ -284,6 +310,7 @@ export function HomeScreen({
         lastSyncedAt: data?.sync.lastSyncedAt ?? null,
       }}
       onAccount={openAccount}
+      onLogOut={() => confirmLogOut(onSignOut)}
     >
       {twoColumns ? (
         <View style={styles.columns}>

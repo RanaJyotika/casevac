@@ -35,7 +35,8 @@ export type IconName =
   | 'crosshair'
   | 'flame'
   | 'moreHorizontal'
-  | 'x';
+  | 'x'
+  | 'nfc';
 
 const PATHS: Record<IconName, React.ReactNode> = {
   scan: (
@@ -166,6 +167,13 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <Circle cx={5} cy={12} r={1.5} />
       <Circle cx={12} cy={12} r={1.5} />
       <Circle cx={19} cy={12} r={1.5} />
+    </>
+  ),
+  nfc: (
+    <>
+      <Rect x={3} y={5} width={12} height={14} rx={2} />
+      <Path d="M17.5 8.5a5 5 0 0 1 0 7M20 6a8.5 8.5 0 0 1 0 12" />
+      <Path d="M7 9h4" />
     </>
   ),
 };

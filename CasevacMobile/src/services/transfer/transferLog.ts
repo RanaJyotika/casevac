@@ -11,7 +11,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const SENT_KEY = 'casevac.transfers.sent.v1';
 const RECEIVED_KEY = 'casevac.transfers.received.v1';
 
-export type TransferChannel = 'QR' | 'BLUETOOTH';
+export type TransferChannel = 'QR' | 'BLUETOOTH' | 'NFC';
+
+/** How a record travelled, for people. */
+export function channelLabel(channel: TransferChannel): string {
+  return channel === 'QR' ? 'QR' : channel === 'NFC' ? 'NFC card' : 'Bluetooth';
+}
 
 export interface SentTransfer {
   transferId: string;

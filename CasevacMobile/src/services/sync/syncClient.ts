@@ -5,7 +5,8 @@
  * time each answer carries; a request refused for clock skew is retried once
  * with the corrected time.
  */
-import { SERVER_URL } from '../../config';
+import { getServerUrl } from '../connectivity/serverAddress';
+import type { RawProvisioning } from '../identity/provisioningStore';
 import type { DeviceIdentity } from '../transfer/deviceKey';
 import { signRequest, type PulledEvent, type SyncEvent } from './protocol';
 
@@ -31,9 +32,18 @@ export type PullAnswer =
   | { kind: 'ok'; events: PulledEvent[]; next: number; more: boolean }
   | TransportFailure;
 
+export type ProvisioningAnswer =
+  | { kind: 'ok'; version: string; provisioning: RawProvisioning | null }
+  | TransportFailure;
+
 export interface SyncTransport {
   push(events: SyncEvent[]): Promise<PushAnswer>;
   pull(after: number, limit: number): Promise<PullAnswer>;
+  /**
+   * Fresh identity directory (photos included) and keys. `have` = version
+   * this tablet holds; provisioning is null when nothing changed.
+   */
+  provisioning?(have: string | null): Promise<ProvisioningAnswer>;
 }
 
 export interface TransportOptions {
@@ -45,14 +55,12 @@ export interface TransportOptions {
   fetchImpl?: typeof fetch;
 }
 
-type Answer =
-  | { kind: 'ok'; body: Record<string, unknown> }
-  | TransportFailure;
+type Answer = { kind: 'ok'; body: Record<string, unknown> } | TransportFailure;
 
 export function createSyncTransport({
   identity,
   clock,
-  baseUrl = SERVER_URL,
+  baseUrl,
   timeoutMs = SYNC_TIMEOUT_MS,
   fetchImpl = (...args) => fetch(...args),
 }: TransportOptions): SyncTransport {
@@ -67,7 +75,7 @@ export function createSyncTransport({
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let res: Response;
     try {
-      res = await fetchImpl(`${baseUrl}${path}`, {
+      res = await fetchImpl(`${baseUrl ?? getServerUrl()}${path}`, {
         method,
         headers: {
           'Content-Type': 'application/json',
@@ -153,6 +161,33 @@ export function createSyncTransport({
             more: more === true,
           }
         : { kind: 'offline' };
+    },
+
+    async provisioning(have) {
+      const answer = await send(
+        'GET',
+        have
+          ? `/api/mobile/provisioning?have=${encodeURIComponent(have)}`
+          : '/api/mobile/provisioning',
+        '',
+      );
+      if (answer.kind !== 'ok') {
+        return answer;
+      }
+      const { version, unchanged, provisioning } = answer.body;
+      if (typeof version !== 'string') {
+        return { kind: 'offline' };
+      }
+      return {
+        kind: 'ok',
+        version,
+        provisioning:
+          unchanged === true ||
+          !provisioning ||
+          typeof provisioning !== 'object'
+            ? null
+            : (provisioning as RawProvisioning),
+      };
     },
   };
 }

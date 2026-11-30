@@ -38,6 +38,10 @@ import {
   useServerStatus,
 } from '../services/connectivity/useServerStatus';
 import type { ManualIdentification } from '../services/identity/manualLookup';
+import {
+  getActiveIdentityDirectory,
+  getProvisioningStore,
+} from '../services/identity/provisioningStore';
 import type {
   BloodGroup,
   PatientIdentity,
@@ -54,6 +58,7 @@ import {
   type HistoryEntry,
   type PatientHistoryStore,
 } from '../services/patients/historyStore';
+import { listPatientHistory } from '../services/patients/patientHistory';
 import type { VerifiedIdentification } from '../services/qr/identifyPatient';
 import type { AssessmentPatient } from './AssessmentScreen';
 import type { TransferIdentification } from './ReceivePatientScreen';
@@ -344,6 +349,43 @@ function PatientCard({ view, wide }: { view: PatientView; wide: boolean }) {
   );
 }
 
+/**
+ * The patient as this tablet knows them NOW. An open tab keeps the details
+ * read when the casualty was identified; the dashboard may since have
+ * changed the photo, rank or unit. Looks the patient up again in the latest
+ * identity directory (and again whenever a refreshed directory arrives),
+ * falling back to the saved copy when the patient is not in it.
+ */
+function useCurrentPatient(
+  saved: PatientIdentity | null,
+): PatientIdentity | null {
+  const [current, setCurrent] = useState<PatientIdentity | null>(null);
+  const patientId = saved?.patientId ?? null;
+  useEffect(() => {
+    if (!patientId) {
+      return;
+    }
+    let cancelled = false;
+    const lookUp = () => {
+      getActiveIdentityDirectory()
+        .findPatient(patientId)
+        .then(found => {
+          if (!cancelled && found) {
+            setCurrent(found);
+          }
+        })
+        .catch(() => undefined);
+    };
+    lookUp();
+    const unsubscribe = getProvisioningStore().subscribe(lookUp);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [patientId]);
+  return current && current.patientId === patientId ? current : saved;
+}
+
 /* --------------------------------- Screen --------------------------------- */
 
 export function PatientIdentificationScreen({
@@ -360,17 +402,20 @@ export function PatientIdentificationScreen({
 
   const field = result.method === 'FIELD';
   const manual = result.method === 'MANUAL';
-  const scanned = result.method === 'QR';
+  const scanned = result.method === 'QR' || result.method === 'NFC';
+  const byCard = result.method === 'NFC';
   const transferred = result.method === 'TRANSFER';
 
-  const directoryPatient =
+  const savedPatient =
     result.method === 'MANUAL'
       ? result.patient
-      : result.method === 'QR' && result.lookup.status === 'FOUND'
+      : (result.method === 'QR' || result.method === 'NFC') &&
+        result.lookup.status === 'FOUND'
       ? result.lookup.patient
       : result.method === 'TRANSFER'
       ? result.directoryPatient
       : null;
+  const directoryPatient = useCurrentPatient(savedPatient);
   const view: PatientView | null =
     result.method === 'FIELD'
       ? fromField(result.patient)
@@ -383,7 +428,7 @@ export function PatientIdentificationScreen({
   // Carried into Register New Patient only when this wristband / ID has no
   // details here; registering from a found patient is a different casualty.
   const link: FieldLink =
-    result.method === 'QR'
+    result.method === 'QR' || result.method === 'NFC'
       ? {
           credentialId: result.claims.credentialId,
           patientId: result.claims.patientId,
@@ -408,8 +453,10 @@ export function PatientIdentificationScreen({
   );
   useEffect(() => {
     let cancelled = false;
-    (historyStore ?? getPatientHistoryStore())
-      .listFor(historyKeyString.split('|'))
+    listPatientHistory(
+      historyKeyString.split('|'),
+      historyStore ?? getPatientHistoryStore(),
+    )
       .then(async entries => {
         if (!cancelled) {
           setHistory(entries);
@@ -436,7 +483,7 @@ export function PatientIdentificationScreen({
       idLabel: view?.idLabel ?? (scanned ? 'Wristband' : 'Entered ID'),
       id:
         view?.id ??
-        (result.method === 'QR'
+        (result.method === 'QR' || result.method === 'NFC'
           ? result.claims.patientId.slice(0, 8).toUpperCase()
           : result.method === 'MANUAL'
           ? result.enteredId
@@ -463,7 +510,10 @@ export function PatientIdentificationScreen({
         {/* What is known, and how */}
         <View style={styles.badges}>
           {scanned ? (
-            <StatusBadge label="Credential verified" tone="success" />
+            <StatusBadge
+              label={byCard ? 'NFC card verified' : 'Credential verified'}
+              tone="success"
+            />
           ) : null}
           {manual ? (
             <>
@@ -578,6 +628,14 @@ export function PatientIdentificationScreen({
               const status = statuses[entry.id];
               const received = entry.id.startsWith('RCV-');
               const badges = historyBadges(status, received);
+              if (entry.source === 'SYNC') {
+                badges.unshift({
+                  kind: 'RECEIVED_FROM',
+                  label: `From sync · ${
+                    entry.sourceDetail ?? 'another tablet'
+                  }`,
+                });
+              }
               return (
                 <Pressable
                   key={entry.id}

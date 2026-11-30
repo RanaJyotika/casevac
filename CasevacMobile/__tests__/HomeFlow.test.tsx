@@ -409,7 +409,7 @@ test('a recent record opens the casualty history, then the full report', async (
 test('Log out from the account chip asks for confirmation, then returns to login', async () => {
   const alertSpy = jest.spyOn(Alert, 'alert');
   const tree = await openHome();
-  await press(tree, 'Account and log out');
+  await press(tree, 'Account: change password or log out');
   const buttons = alertSpy.mock.calls[0][2] as {
     text: string;
     onPress?: () => void;

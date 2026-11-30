@@ -68,7 +68,7 @@ export function SoldierForm({
       <fieldset className={`${fieldset} lg:grid-cols-4`}>
         <legend className={legend}>Personal &amp; medical identification</legend>
         <TextField name="dateOfBirth" label="Date of birth" type="date" defaultValue={v.dateOfBirth} error={e.dateOfBirth} />
-        <SelectField name="sex" label="Sex" options={toOptions(SEX_OPTIONS)} defaultValue={v.sex || "NOT_RECORDED"} error={e.sex} />
+        <SelectField name="sex" label="Gender" options={toOptions(SEX_OPTIONS)} defaultValue={v.sex || "NOT_RECORDED"} error={e.sex} />
         <SelectField name="bloodGroup" label="Blood group" options={toOptions(BLOOD_GROUP_OPTIONS)} defaultValue={v.bloodGroup || "UNKNOWN"} error={e.bloodGroup} />
         <SelectField name="rhFactor" label="Rh factor" options={toOptions(RH_OPTIONS)} defaultValue={v.rhFactor || "UNKNOWN"} error={e.rhFactor} />
         <TextField name="medicalCategory" label="Medical category" maxLength={40} defaultValue={v.medicalCategory} error={e.medicalCategory} placeholder="As per unit records" className="lg:col-span-2" />

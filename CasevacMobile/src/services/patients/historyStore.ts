@@ -26,6 +26,13 @@ export interface HistoryEntry {
   detail?: string;
   /** User ID of the medic who recorded it. */
   recordedBy: string;
+  /**
+   * SYNC: another tablet's evacuation, pulled from the server; read only and
+   * never stored here (syncedRecords.ts). Absent: saved on this tablet.
+   */
+  source?: 'SYNC';
+  /** Where a synced entry came from, e.g. "RAP tablet". */
+  sourceDetail?: string;
 }
 
 export interface KeyValueStorage {

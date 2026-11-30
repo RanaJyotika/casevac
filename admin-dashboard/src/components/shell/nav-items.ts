@@ -1,6 +1,7 @@
 import {
   KeyRound,
   LayoutDashboard,
+  Nfc,
   QrCode,
   Settings,
   ShieldPlus,
@@ -25,6 +26,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/register/staff", label: "Register Medic / Doctor", icon: Stethoscope },
   { href: "/teams", label: "Medical Teams", icon: ShieldPlus },
   { href: "/qr", label: "QR Management", icon: QrCode },
+  { href: "/cards", label: "NFC Card Log", icon: Nfc },
   { href: "/roles", label: "Roles & Access", icon: KeyRound },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

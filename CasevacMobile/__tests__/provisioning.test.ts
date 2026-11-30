@@ -207,3 +207,16 @@ test('online sign-in saves the directory; a later offline sign-in reloads it', a
   const scan = await identifyPatient(TEST_VECTOR.payload, deps(later));
   expect(scan.ok && scan.lookup.status).toBe('FOUND');
 });
+
+test('screens are told when a refreshed directory arrives', async () => {
+  const store = new ProvisioningStore(memoryStorage());
+  const seen = jest.fn();
+  const stop = store.subscribe(seen);
+  await store.saveFromServer(serverProvisioning());
+  expect(seen).toHaveBeenCalledTimes(1);
+  await store.saveFromServer(undefined); // nothing usable: no notice
+  expect(seen).toHaveBeenCalledTimes(1);
+  stop();
+  await store.saveFromServer(serverProvisioning());
+  expect(seen).toHaveBeenCalledTimes(1);
+});

@@ -50,8 +50,11 @@ export type IdentityLookup =
 
 export interface VerifiedIdentification {
   ok: true;
-  /** Identified by scanning a signed wristband credential. */
-  method: 'QR';
+  /**
+   * How the signed credential was read: QR = wristband code, NFC = the
+   * patient card's identity file (same text, same checks).
+   */
+  method: 'QR' | 'NFC';
   claims: PatientCredentialClaims;
   issuer: string;
   lookup: IdentityLookup;
@@ -91,6 +94,7 @@ export function verifyEd25519(
 export async function identifyPatient(
   rawQr: string,
   { trustStore, directory }: IdentificationDeps,
+  method: 'QR' | 'NFC' = 'QR',
 ): Promise<IdentificationResult> {
   const parsed = parseCredentialPayload(rawQr);
   if (!parsed.ok) {
@@ -117,7 +121,7 @@ export async function identifyPatient(
   ]);
   const base = {
     ok: true as const,
-    method: 'QR' as const,
+    method,
     claims,
     issuer: key.issuer,
     directoryGeneratedAt: info.generatedAt,

@@ -51,7 +51,16 @@ type Mode = "idle" | "setup" | "retry" | "admin-password";
  * Windows Hello (PC PIN, fingerprint or face) — or the dashboard admin
  * password on PCs without Windows Hello — verified on the server.
  */
-export function PasswordReveal({ personId, viewable }: { personId: string; viewable: boolean }) {
+export function PasswordReveal({
+  personId,
+  viewable,
+  changedByMedicAt = null,
+}: {
+  personId: string;
+  viewable: boolean;
+  /** Set when the medic chose their own password on the tablet. */
+  changedByMedicAt?: string | null;
+}) {
   const [password, setPassword] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("idle");
   const [busy, setBusy] = useState(false);
@@ -237,7 +246,11 @@ export function PasswordReveal({ personId, viewable }: { personId: string; viewa
     return (
       <div className="flex flex-col gap-1">
         <span className="font-mono tracking-wider text-muted">{MASK}</span>
-        <span className="text-xs leading-5 text-muted">Issued before password viewing was enabled. Reset the password to make it viewable.</span>
+        <span className="text-xs leading-5 text-muted">
+          {changedByMedicAt
+            ? `Changed by the medic on the tablet (${new Date(changedByMedicAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}). Only the medic knows it. If it is forgotten, use Reset password.`
+            : "Issued before password viewing was enabled. Reset the password to make it viewable."}
+        </span>
       </div>
     );
   }

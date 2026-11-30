@@ -18,7 +18,7 @@
  *
  * DEMO SECURITY LEVEL: no device enrolment, no MFA, in-memory rate limiting.
  */
-import { randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
 import { sealPassword } from "../crypto/login-vault";
 import { buildTransferKeyFile, type TransferKeyFile } from "../crypto/transfer-key";
 import { buildTabletCardKeys, type TabletCardKeysFile } from "../crypto/card-keys";
@@ -67,6 +67,22 @@ export function generatePassword(): string {
   let out = "";
   for (let i = 0; i < PASSWORD_LENGTH; i++) out += PASSWORD_ALPHABET[randomInt(PASSWORD_ALPHABET.length)];
   return out;
+}
+
+/* --------------------------- Own password ---------------------------- */
+
+/**
+ * Rules for a password a medic chooses on the tablet (the app checks the
+ * same rules before sending). Returns a message, or null when acceptable.
+ */
+export function passwordProblem(password: string, userId: string, current?: string): string | null {
+  if (password.length < 8) return "Use at least 8 characters.";
+  if (password.length > 64) return "Use at most 64 characters.";
+  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) return "Use at least one letter and one number.";
+  if (/\s/.test(password)) return "Do not use spaces.";
+  if (password.toUpperCase().includes(userId.toUpperCase())) return "Do not use your user ID in the password.";
+  if (current !== undefined && password === current) return "Choose a password different from the current one.";
+  return null;
 }
 
 /* ----------------------------- Eligibility ---------------------------- */
@@ -258,6 +274,25 @@ export interface MobileProvisioning {
   cardKeys: TabletCardKeysFile | null;
 }
 
+/** Everything a tablet needs offline: directory, trusted keys, unit and card keys. */
+export async function buildMobileProvisioning(): Promise<MobileProvisioning> {
+  return {
+    directory: await buildIdentityDirectory(),
+    trustedKeys: buildTrustedIssuerKeys(),
+    transferKey: buildTransferKeyFile(),
+    cardKeys: buildTabletCardKeys(),
+  };
+}
+
+/**
+ * Fingerprint of provisioning content, ignoring generation times, so a
+ * tablet that already holds this exact content is not sent it again.
+ */
+export function provisioningVersion(p: MobileProvisioning): string {
+  const content = JSON.stringify(p, (key, value) => (key === "generatedAt" ? undefined : value));
+  return createHash("sha256").update(content).digest("base64url");
+}
+
 export type MobileSignInResult =
   | {
       ok: true;
@@ -345,6 +380,64 @@ function applyOfflineReports(account: MobileLoginAccount, reports: OfflineLoginR
     };
   }
   return next;
+}
+
+export interface ChangePasswordInput {
+  userId: string;
+  currentPassword: string;
+  newPassword: string;
+}
+
+export type ChangePasswordResult =
+  | { ok: true; changedAt: string }
+  | { ok: false; error: "INVALID_CREDENTIALS" | "ACCOUNT_DISABLED" | "WEAK_PASSWORD" | "RATE_LIMITED" | "BAD_REQUEST"; message: string };
+
+/**
+ * A medic sets their own app password (online, from the tablet). The current
+ * password proves who they are, like a sign-in. The dashboard's viewable copy
+ * is dropped: only the medic knows a password they chose. An admin can still
+ * reset it (issueMobileLogin).
+ */
+export async function changeMobilePassword(input: ChangePasswordInput): Promise<ChangePasswordResult> {
+  const userId = (input.userId ?? "").trim().toUpperCase();
+  const current = input.currentPassword ?? "";
+  const next = input.newPassword ?? "";
+  if (!userId || !current || !next || userId.length > 40 || current.length > 200 || next.length > 200) {
+    return { ok: false, error: "BAD_REQUEST", message: "Enter your user ID, current password and new password." };
+  }
+  if (isThrottled(userId)) {
+    return { ok: false, error: "RATE_LIMITED", message: "Too many failed attempts. Wait a few minutes and try again." };
+  }
+  const weak = passwordProblem(next, userId, current);
+  if (weak) return { ok: false, error: "WEAK_PASSWORD", message: weak };
+
+  type Outcome = { kind: "invalid" } | { kind: "disabled" } | { kind: "changed"; at: string };
+  const result = await runTransaction<Outcome>({ id: userId, name: "Medic app" }, async (tx, audit) => {
+    const account = await tx.findMobileAccountByUserId(userId);
+    if (!account || !passwordMatches(account, current)) {
+      if (account) await audit("MOBILE_LOGIN_FAILED", "MOBILE_LOGIN", account.id, `Failed password change for ${userId}`);
+      return ok({ kind: "invalid" });
+    }
+    const person = await tx.getPerson(account.personId);
+    if (account.status === "REVOKED" || !person || mobileAccessProblem(person)) return ok({ kind: "disabled" });
+    const at = nowIso();
+    const { hash, salt } = hashPassword(next);
+    await tx.updateMobileAccount({ ...account, passwordHash: hash, passwordSalt: salt, passwordVault: null, passwordChangedAt: at });
+    await audit("MOBILE_PASSWORD_CHANGED", "MOBILE_LOGIN", account.id, `Medic changed own app password for ${userId}`);
+    return ok({ kind: "changed", at });
+  });
+  if (!result.ok || result.value.kind === "invalid") {
+    recordFailure(userId);
+    return { ok: false, error: "INVALID_CREDENTIALS", message: "Current password not recognised." };
+  }
+  if (result.value.kind === "disabled") {
+    return {
+      ok: false,
+      error: "ACCOUNT_DISABLED",
+      message: "This sign-in has been revoked or the account is inactive. Contact your unit registrar.",
+    };
+  }
+  return { ok: true, changedAt: result.value.at };
 }
 
 export async function mobileSignIn(input: MobileSignInInput): Promise<MobileSignInResult> {
@@ -462,12 +555,7 @@ export async function mobileSignIn(input: MobileSignInInput): Promise<MobileSign
     { userId, unit: outcome.profile.unit },
     cleanDevice(input.device),
   );
-  const provisioning: MobileProvisioning = {
-    directory: await buildIdentityDirectory(),
-    trustedKeys: buildTrustedIssuerKeys(),
-    transferKey: buildTransferKeyFile(),
-    cardKeys: buildTabletCardKeys(),
-  };
+  const provisioning = await buildMobileProvisioning();
   await runTransaction({ id: userId, name: "Medic app" }, async (_tx, audit) => {
     if (device?.status === "REGISTERED") {
       await audit(

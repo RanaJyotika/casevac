@@ -33,6 +33,18 @@ const PatientHeaderActionsContext = createContext<PatientHeaderActions | null>(
 export const PatientHeaderActionsProvider =
   PatientHeaderActionsContext.Provider;
 
+/**
+ * "Save to card" in the top bar of a patient step screen, once a step is
+ * saved: writes what is saved so far onto the patient's NFC card.
+ */
+const SaveToCardContext = createContext<(() => void) | null>(null);
+
+export const SaveToCardProvider = SaveToCardContext.Provider;
+
+export function useSaveToCard(): (() => void) | null {
+  return useContext(SaveToCardContext);
+}
+
 /** Home / ＋ New patient for the top bar, or null (Home, or a panel shows). */
 export function usePatientHeaderActions(): PatientHeaderActions | null {
   return useContext(PatientHeaderActionsContext);

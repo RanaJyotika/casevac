@@ -41,6 +41,7 @@ import type {
   RhFactor,
 } from '../identity/types';
 import {
+  channelLabel,
   getTransferLog,
   type SentTransfer,
   type TransferLog,
@@ -52,6 +53,8 @@ import {
   type PatientHistoryStore,
 } from './historyStore';
 import type { EvacuationStage, TriageCategory } from '../../types';
+import type { SyncedRecords } from '../sync/syncedRecords';
+import { listPatientHistory } from './patientHistory';
 
 export type JourneyStepKey =
   | 'ASSESSMENT'
@@ -244,7 +247,7 @@ export function buildJourney(parts: {
       by: null,
       detail: t
         ? join([
-            t.channel === 'BLUETOOTH' ? 'Bluetooth' : 'QR',
+            channelLabel(t.channel),
             t.status === 'RECEIVED'
               ? `Receipt confirmed${
                   t.receiverName ? ` by ${t.receiverName}` : ''
@@ -269,6 +272,8 @@ export interface CasualtyHistorySources {
   history?: PatientHistoryStore;
   directory?: IdentityDirectory;
   fieldRegistry?: FieldRegistry;
+  /** Other tablets' evacuations from the sync inbox (read only). */
+  synced?: Pick<SyncedRecords, 'historyFor'>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -393,7 +398,11 @@ export async function loadCasualtyHistory(
       },
       sources,
     ),
-    (sources.history ?? getPatientHistoryStore()).listFor(keys),
+    listPatientHistory(
+      keys,
+      sources.history ?? getPatientHistoryStore(),
+      sources.synced,
+    ),
   ]);
 
   return { identity, current, evacuations };

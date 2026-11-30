@@ -28,12 +28,16 @@ import {
   type PulledEvent,
   type SyncEvent,
 } from '../src/services/sync/protocol';
-import { createSyncTransport, type SyncTransport } from '../src/services/sync/syncClient';
+import {
+  createSyncTransport,
+  type SyncTransport,
+} from '../src/services/sync/syncClient';
 import { runSync, type SyncDeps } from '../src/services/sync/syncEngine';
 import { SyncStateStore } from '../src/services/sync/syncState';
 import { TransferLog } from '../src/services/transfer/transferLog';
 import type { DeviceIdentity } from '../src/services/transfer/deviceKey';
 import type { TriageCategory } from '../src/types';
+import { queueForRelay } from '../src/services/card/cardImport';
 
 const SEED = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
 const ME: DeviceIdentity = {
@@ -67,11 +71,20 @@ class FakeServer {
     const key = this.keys.get(e.deviceId);
     const sig = decodeBase64Url(e.signature);
     if (!key || !sig || !ed25519.verify(sig, eventSigningBytes(e), key)) {
-      return { eventId: e.eventId, status: 'REJECTED' as const, error: 'BAD_SIGNATURE', message: '' };
+      return {
+        eventId: e.eventId,
+        status: 'REJECTED' as const,
+        error: 'BAD_SIGNATURE',
+        message: '',
+      };
     }
     const existing = this.stored.find(s => s.eventId === e.eventId);
     if (existing) {
-      return { eventId: e.eventId, status: 'DUPLICATE' as const, serverSeq: existing.serverSeq };
+      return {
+        eventId: e.eventId,
+        status: 'DUPLICATE' as const,
+        serverSeq: existing.serverSeq,
+      };
     }
     const serverSeq = this.stored.length + 1;
     this.stored.push({ ...e, serverSeq });
@@ -92,7 +105,12 @@ class FakeServer {
           kind: 'ok',
           results: events.map(e =>
             this.rejectIf(e)
-              ? { eventId: e.eventId, status: 'REJECTED' as const, error: 'INVALID_EVENT', message: 'test' }
+              ? {
+                  eventId: e.eventId,
+                  status: 'REJECTED' as const,
+                  error: 'INVALID_EVENT',
+                  message: 'test',
+                }
               : this.accept(e),
           ),
         };
@@ -103,7 +121,12 @@ class FakeServer {
         }
         const rows = this.stored.filter(s => s.serverSeq > after);
         const page = rows.slice(0, limit);
-        return { kind: 'ok', events: page, next: page.at(-1)?.serverSeq ?? after, more: rows.length > limit };
+        return {
+          kind: 'ok',
+          events: page,
+          next: page.at(-1)?.serverSeq ?? after,
+          more: rows.length > limit,
+        };
       },
     };
   }
@@ -122,11 +145,21 @@ const deps = (): SyncDeps => ({
 });
 
 async function register() {
-  await stateStore.saveRegistration({ deviceId: ME.deviceId, status: 'REGISTERED' }, new Date().toISOString());
+  await stateStore.saveRegistration(
+    { deviceId: ME.deviceId, status: 'REGISTERED' },
+    new Date().toISOString(),
+  );
 }
 
-async function saveAssessment(status: TriageCategory = 'RED', keys = ['PAT-00042']) {
-  const a = validateAssessment({ ...EMPTY_ASSESSMENT, conscious: 'YES', status });
+async function saveAssessment(
+  status: TriageCategory = 'RED',
+  keys = ['PAT-00042'],
+) {
+  const a = validateAssessment({
+    ...EMPTY_ASSESSMENT,
+    conscious: 'YES',
+    status,
+  });
   if (!a.ok) {
     throw new Error('fixture should be valid');
   }
@@ -187,7 +220,11 @@ test('an edited form is sent again, superseding the earlier event', async () => 
   await runSync(deps());
   const first = server.stored[0];
 
-  const edited = validateAssessment({ ...EMPTY_ASSESSMENT, conscious: 'NO', status: 'RED' });
+  const edited = validateAssessment({
+    ...EMPTY_ASSESSMENT,
+    conscious: 'NO',
+    status: 'RED',
+  });
   if (!edited.ok) {
     throw new Error('fixture should be valid');
   }
@@ -260,7 +297,11 @@ test('events the server refuses are kept for review and do not block the rest', 
 test('a tablet the server no longer knows stops and asks for an online sign-in', async () => {
   await register();
   await saveAssessment();
-  server.refuse = { status: 401, error: 'UNKNOWN_DEVICE', message: 'Not registered.' };
+  server.refuse = {
+    status: 401,
+    error: 'UNKNOWN_DEVICE',
+    message: 'Not registered.',
+  };
   expect((await runSync(deps())).status).toBe('NOT_REGISTERED');
   expect((await stateStore.load()).registration?.status).toBe('UNKNOWN');
 
@@ -283,7 +324,10 @@ test('records received from another tablet are left to that tablet; later local 
     receivedBy: 'MED-00001',
   });
   await wait(5);
-  const i = validateInterventions({ ...emptyInterventions('RED'), triage: 'RED' });
+  const i = validateInterventions({
+    ...emptyInterventions('RED'),
+    triage: 'RED',
+  });
   if (!i.ok) {
     throw new Error('fixture should be valid');
   }
@@ -299,6 +343,80 @@ test('records received from another tablet are left to that tablet; later local 
   expect(server.stored.map(e => e.type)).toEqual(['interventions.recorded']);
 });
 
+test('a connection dropped mid-push resumes at the first unsent event (no repeats)', async () => {
+  await register();
+  for (const key of [
+    'PAT-00001',
+    'PAT-00002',
+    'PAT-00003',
+    'PAT-00004',
+    'PAT-00005',
+  ]) {
+    await saveAssessment('RED', [key]);
+  }
+  // The server goes away after accepting the first batch of 2.
+  const transport = server.transport();
+  let pushes = 0;
+  const dropping = (): SyncTransport => ({
+    ...transport,
+    push: async events => {
+      pushes += 1;
+      return pushes > 1 ? { kind: 'offline' } : transport.push(events);
+    },
+  });
+  const first = await runSync({ ...deps(), batchSize: 2, transport: dropping });
+  expect(first).toMatchObject({ status: 'OFFLINE', sent: 2 });
+  expect(server.stored.map(e => e.deviceSeq)).toEqual([1, 2]);
+  expect((await stateStore.load()).outbox.map(o => o.event.deviceSeq)).toEqual([
+    3, 4, 5,
+  ]);
+
+  const second = await runSync({ ...deps(), batchSize: 2 });
+  expect(second).toMatchObject({ status: 'SYNCED', sent: 3 });
+  expect(server.stored.map(e => e.deviceSeq)).toEqual([1, 2, 3, 4, 5]);
+  expect(await unsynced()).toBe(0);
+});
+
+test('an event queued while a run is pushing (a card read) is kept, not overwritten', async () => {
+  await register();
+  await saveAssessment();
+  const relayed = signEvent(
+    {
+      eventId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      casualtyId: '22222222-2222-4222-8222-222222222222',
+      episodeId: null,
+      type: 'assessment.recorded',
+      schemaV: 1,
+      payload: { from: 'card' },
+      supersedes: [],
+      authorId: 'MED-00009',
+      facility: 'ADS',
+      deviceId: OTHER.deviceId,
+      deviceSeq: 7,
+      recordedAt: new Date().toISOString(),
+    },
+    OTHER.secretKey,
+  );
+  const transport = server.transport();
+  let once = false;
+  const slow = (): SyncTransport => ({
+    ...transport,
+    push: async events => {
+      if (!once) {
+        once = true;
+        // Meanwhile a card read queues another tablet's event for relay.
+        await queueForRelay([relayed], stateStore);
+      }
+      return transport.push(events);
+    },
+  });
+  const outcome = await runSync({ ...deps(), transport: slow });
+  expect(outcome.status).toBe('SYNCED');
+  // The relayed event was not lost: pushed in the same run, after the first batch.
+  expect(server.stored.map(e => e.eventId)).toContain(relayed.eventId);
+  expect((await stateStore.load()).outbox).toHaveLength(0);
+});
+
 test('two runs at once share one run', async () => {
   await register();
   await saveAssessment();
@@ -310,7 +428,11 @@ test('two runs at once share one run', async () => {
 /* ----------------------------- HTTP client ----------------------------- */
 
 function fakeResponse(status: number, body: unknown): Response {
-  return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as unknown as Response;
 }
 
 test('requests are signed; a clock-skew refusal is retried once with the server time', async () => {
@@ -319,20 +441,43 @@ test('requests are signed; a clock-skew refusal is retried once with the server 
   const fetchImpl = jest.fn(async (url: string, init: RequestInit) => {
     calls.push({ url, init });
     return calls.length === 1
-      ? fakeResponse(401, { ok: false, error: 'CLOCK_SKEW', message: 'skew', serverTime })
+      ? fakeResponse(401, {
+          ok: false,
+          error: 'CLOCK_SKEW',
+          message: 'skew',
+          serverTime,
+        })
       : fakeResponse(200, { ok: true, serverTime, results: [] });
   }) as unknown as typeof fetch;
   const clock = { offsetMs: 0 };
-  const transport = createSyncTransport({ identity: ME, clock, baseUrl: 'http://dash', fetchImpl });
+  const transport = createSyncTransport({
+    identity: ME,
+    clock,
+    baseUrl: 'http://dash',
+    fetchImpl,
+  });
 
   expect(await transport.push([])).toEqual({ kind: 'ok', results: [] });
   expect(calls).toHaveLength(2);
   expect(Math.abs(clock.offsetMs - 2 * 60 * 60 * 1000)).toBeLessThan(5000);
 
   const headers = calls[1].init.headers as Record<string, string>;
-  expect(Math.abs(Date.parse(headers['X-Casevac-Time']) - Date.parse(serverTime))).toBeLessThan(5000);
-  const message = requestSigningBytes('POST', '/api/mobile/sync/push', headers['X-Casevac-Time'], String(calls[1].init.body));
-  expect(ed25519.verify(decodeBase64Url(headers['X-Casevac-Signature'])!, message, ME.publicKey)).toBe(true);
+  expect(
+    Math.abs(Date.parse(headers['X-Casevac-Time']) - Date.parse(serverTime)),
+  ).toBeLessThan(5000);
+  const message = requestSigningBytes(
+    'POST',
+    '/api/mobile/sync/push',
+    headers['X-Casevac-Time'],
+    String(calls[1].init.body),
+  );
+  expect(
+    ed25519.verify(
+      decodeBase64Url(headers['X-Casevac-Signature'])!,
+      message,
+      ME.publicKey,
+    ),
+  ).toBe(true);
   expect(headers['X-Casevac-Device']).toBe(ME.deviceId);
 });
 
@@ -381,7 +526,10 @@ test('online sign-in sends this tablet’s ID and key and keeps the server’s a
     },
     sync: async () => [],
   };
-  const claim = { deviceId: ME.deviceId, devicePublicKey: 'ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ' };
+  const claim = {
+    deviceId: ME.deviceId,
+    devicePublicKey: 'ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ',
+  };
   const result = await signIn('med-00001', 'pw', {
     server: fake,
     store: new OfflineCredentialStore(),
@@ -391,6 +539,9 @@ test('online sign-in sends this tablet’s ID and key and keeps the server’s a
   expect(result.ok).toBe(true);
   expect(sent).toEqual([claim]);
   const state = await stateStore.load();
-  expect(state.registration).toMatchObject({ deviceId: ME.deviceId, status: 'REGISTERED' });
+  expect(state.registration).toMatchObject({
+    deviceId: ME.deviceId,
+    status: 'REGISTERED',
+  });
   expect(Math.abs(state.clockOffsetMs - 60_000)).toBeLessThan(5000);
 });

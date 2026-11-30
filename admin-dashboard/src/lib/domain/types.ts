@@ -172,6 +172,11 @@ export interface MobileLoginAccount {
    * Dashboard only: never sent to tablets.
    */
   passwordVault?: string | null;
+  /**
+   * When the medic last set their own password on the tablet (null/absent =
+   * still the password generated here). Their own password is never viewable.
+   */
+  passwordChangedAt?: string | null;
   status: MobileAccountStatus;
   /**
    * Station these credentials are issued for. Absent/null on accounts issued
@@ -235,6 +240,7 @@ export type AuditAction =
   | "MOBILE_LOGIN_ONLINE"
   | "MOBILE_LOGIN_FAILED"
   | "MOBILE_LOGIN_PASSWORD_VIEWED"
+  | "MOBILE_PASSWORD_CHANGED"
   | "MOBILE_DEVICE_REGISTERED"
   | "ADMIN_PASSKEY_REGISTERED"
   | "NFC_CARD_ISSUE_STARTED"

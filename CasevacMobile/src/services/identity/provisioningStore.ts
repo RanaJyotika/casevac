@@ -42,10 +42,18 @@ export interface TransferKey {
   key: Uint8Array;
 }
 
+/** NFC card master keys a tablet holds: read (key 2) and append (key 3) only. */
+export interface CardMasterKeys {
+  keyVersion: number;
+  read: Uint8Array;
+  append: Uint8Array;
+}
+
 interface Active {
   trustStore: TrustStore;
   directory: IdentityDirectory;
   transferKey: TransferKey | null;
+  cardKeys: CardMasterKeys | null;
 }
 
 /** Raw JSON as sent by the dashboard. */
@@ -54,6 +62,39 @@ export interface RawProvisioning {
   trustedKeys?: unknown;
   /** Unit transfer key file (casevac.transfer-key); absent on older dashboards. */
   transferKey?: unknown;
+  /** NFC card keys file (casevac.card-keys); absent when not configured. */
+  cardKeys?: unknown;
+}
+
+function hexBytes(text: unknown): Uint8Array | null {
+  if (typeof text !== 'string' || !/^[0-9A-Fa-f]{32}$/.test(text)) {
+    return null;
+  }
+  return Uint8Array.from(text.match(/.{2}/g)!.map(b => parseInt(b, 16)));
+}
+
+/** Parses a casevac.card-keys file; null if missing or malformed. */
+export function parseCardKeys(json: unknown): CardMasterKeys | null {
+  if (!json || typeof json !== 'object') {
+    return null;
+  }
+  const f = json as Record<string, unknown>;
+  const read = hexBytes(f.readMasterKey);
+  const append = hexBytes(f.appendMasterKey);
+  const version = f.keyVersion;
+  if (
+    f.format !== 'casevac.card-keys' ||
+    f.formatVersion !== 1 ||
+    typeof version !== 'number' ||
+    !Number.isInteger(version) ||
+    version < 1 ||
+    version > 255 ||
+    !read ||
+    !append
+  ) {
+    return null;
+  }
+  return { keyVersion: version, read, append };
 }
 
 /** Parses a casevac.transfer-key file; null if missing or malformed. */
@@ -99,13 +140,34 @@ function build(raw: RawProvisioning): Active | null {
     trustStore: new StaticTrustStore(keys),
     directory: new StaticIdentityDirectory(parsedDirectory, 'BACKEND'),
     transferKey: parseTransferKey(raw.transferKey),
+    cardKeys: parseCardKeys(raw.cardKeys),
   };
 }
 
 export class ProvisioningStore {
   private active: Active | null = null;
+  private readonly listeners = new Set<() => void>();
 
   constructor(private readonly storage: KeyValueStorage = AsyncStorage) {}
+
+  /** Called whenever a new directory becomes active (sign-in, online refresh). */
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  private activate(next: Active) {
+    this.active = next;
+    this.listeners.forEach(fn => {
+      try {
+        fn();
+      } catch {
+        // A screen's listener must never break saving.
+      }
+    });
+  }
 
   /** Validates, saves and activates provisioning from an online sign-in. */
   async saveFromServer(raw: RawProvisioning | undefined): Promise<boolean> {
@@ -116,7 +178,7 @@ export class ProvisioningStore {
     if (!next) {
       return false;
     }
-    this.active = next;
+    this.activate(next);
     try {
       await this.storage.setItem(
         STORAGE_KEY,
@@ -124,6 +186,7 @@ export class ProvisioningStore {
           directory: raw.directory,
           trustedKeys: raw.trustedKeys,
           transferKey: raw.transferKey,
+          cardKeys: raw.cardKeys,
           savedAt: new Date().toISOString(),
         }),
       );
@@ -142,7 +205,7 @@ export class ProvisioningStore {
       }
       const next = build(JSON.parse(text) as RawProvisioning);
       if (next) {
-        this.active = next;
+        this.activate(next);
       }
       return next !== null;
     } catch {
@@ -164,6 +227,11 @@ export class ProvisioningStore {
    */
   transferKey(): TransferKey | null {
     return this.active?.transferKey ?? getBundledTransferKey();
+  }
+
+  /** NFC card read/append master keys from the last online download, if any. */
+  cardKeys(): CardMasterKeys | null {
+    return this.active?.cardKeys ?? null;
   }
 }
 

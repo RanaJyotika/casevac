@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DEMO / PILOT builds: the CASEVAC dashboard runs on a PC on the local network
+  over plain http (e.g. http://192.168.0.157:3000), which Android blocks in
+  release builds by default. This allows it so the APK can reach the
+  dashboard. Real deployments must serve the dashboard over https and remove
+  cleartextTrafficPermitted="true".
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

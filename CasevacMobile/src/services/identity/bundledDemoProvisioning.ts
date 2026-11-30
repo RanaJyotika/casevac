@@ -89,6 +89,8 @@ export interface ParsedDirectory {
   credentials: CredentialRecord[];
   /** Clinicians for handover; absent in directories made before staff. */
   staff?: StaffMember[];
+  /** NFC card UIDs (hex) the dashboard withdrew. */
+  withdrawnCardUids?: string[];
 }
 
 function parseStaff(json: Json): StaffMember[] {
@@ -189,6 +191,7 @@ export function parseDirectory(json: unknown): ParsedDirectory {
     ) {
       continue;
     }
+    const payload = str(c.payload);
     credentials.push({
       credentialId,
       patientId,
@@ -197,13 +200,23 @@ export function parseDirectory(json: unknown): ParsedDirectory {
       status,
       issuedAt,
       revokedAt: str(c.revokedAt),
+      payload:
+        status === 'ACTIVE' && payload && payload.length <= 512 && payload.startsWith('CASEVAC:2:')
+          ? payload
+          : null,
     });
   }
+  const withdrawn = Array.isArray(json.withdrawnCardUids)
+    ? json.withdrawnCardUids.filter(
+        (u): u is string => typeof u === 'string' && /^[0-9A-F]{14}$/.test(u),
+      )
+    : [];
   return {
     generatedAt: str(json.generatedAt),
     patients,
     credentials,
     staff: parseStaff(json),
+    withdrawnCardUids: withdrawn,
   };
 }
 
@@ -234,6 +247,17 @@ export class StaticIdentityDirectory implements IdentityDirectory {
   }
   async findPatient(patientId: string) {
     return this.patients.get(patientId) ?? null;
+  }
+  async activeCredentialPayload(patientId: string) {
+    for (const c of this.credentials.values()) {
+      if (c.patientId === patientId && c.status === 'ACTIVE' && c.payload) {
+        return c.payload;
+      }
+    }
+    return null;
+  }
+  async isCardWithdrawn(uidHex: string) {
+    return (this.data.withdrawnCardUids ?? []).includes(uidHex.toUpperCase());
   }
   async findPatientByDisplayId(displayId: string) {
     return this.byDisplayId.get(displayId.trim().toUpperCase()) ?? null;

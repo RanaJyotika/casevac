@@ -1,3 +1,4 @@
+import { networkInterfaces } from "node:os";
 import type { Metadata } from "next";
 import { Download } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth-actions";
@@ -22,6 +23,23 @@ const NOTICES: Record<string, string> = {
   reset: "All demo records erased.",
 };
 
+/**
+ * Addresses a tablet or phone on the same network can use to reach this
+ * dashboard (entered on the medic app's login screen → Server).
+ */
+function tabletServerAddresses(): string[] {
+  const port = process.env.PORT?.trim() || "3000";
+  const out: string[] = [];
+  for (const list of Object.values(networkInterfaces())) {
+    for (const a of list ?? []) {
+      if (a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254.")) {
+        out.push(`http://${a.address}:${port}`);
+      }
+    }
+  }
+  return out;
+}
+
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const actor = await requireAdmin();
   const sp = await searchParams;
@@ -30,6 +48,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const summary = await getDashboardSummary();
   const issuer = getIssuerKey();
   const cardKeys = getCardMasterKeys();
+  const tabletAddresses = tabletServerAddresses();
 
   return (
     <>
@@ -63,7 +82,33 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                 ),
               },
               { label: "Backend / PostgreSQL", value: repo.kind === "backend" ? "In use" : "Not in use (CASEVAC_DATA_SOURCE=demo-file)" },
-              { label: "Mobile synchronisation", value: "Not connected" },
+              {
+                label: "Tablet server address",
+                value:
+                  tabletAddresses.length > 0 ? (
+                    <span className="flex flex-col gap-1">
+                      {tabletAddresses.map(a => (
+                        <span key={a} className="font-mono">
+                          {a}
+                        </span>
+                      ))}
+                      <span className="text-xs text-muted">
+                        Enter this on the medic app&rsquo;s login screen (tap the Online/Offline chip). The tablet must be
+                        on the same network, and Windows Firewall must allow this port. The emulator uses
+                        http://10.0.2.2:3000.
+                      </span>
+                    </span>
+                  ) : (
+                    "No network connection found on this PC"
+                  ),
+              },
+              {
+                label: "Mobile synchronisation",
+                value:
+                  repo.kind === "backend"
+                    ? "Available. A tablet syncs records and refreshes the identity directory (photos, revocations) while online, after one online sign-in with a medic login issued here. Demo logins (MED-DEMO-…) never contact the server."
+                    : "Needs the PostgreSQL backend (CASEVAC_DATA_SOURCE=backend).",
+              },
               {
                 label: "NFC patient cards",
                 value: cardKeys ? (

@@ -178,8 +178,94 @@ setting, and the PICC master key stays the factory DES key. Nobody can read or c
 application keys, but anyone with DESFire tools could format the card and wipe it. Locking it needs the legacy DES
 authentication used by blank cards; planned after the cards arrive, so it can be tested on real ones.
 
-## 10. Open points
+## 10. Tablet read and write (Phase 3)
+
+**When the card is written (decided):** at handover ("Write to patient card (NFC)" on Evacuation Completed), and
+any time in between when the doctor taps **Save to card** in the top bar of a patient step (once a step is saved).
+Unsaved form input never goes on the card. Each write adds only the events the card does not hold yet; tapping
+twice writes nothing the second time.
+
+```text
+Tap card (read, key 2)            Save to card / handover (append, key 3)
+  select CVC, auth key 2            same read first (identity + log)
+  GetCardUID = UID on the air       patient on card = this patient?  else WRONG_PATIENT, nothing written
+  identity file → identifyPatient   card withdrawn on the dashboard? else WITHDRAWN
+     (same checks as wristband QR)  new events of this tablet for this evacuation (cardEvents.ts)
+  record log → readRecordLog        one envelope → WriteRecord + Commit per record
+  import others' records            read back with key 2: every new event must be there
+  queue others' events for relay    log "handed over by NFC card" (handover only)
+```
+
+| File | What it does |
+|---|---|
+| `services/card/cardEvents.ts` | This tablet's signed events for one evacuation — the same events sync sends (kept in `sync/eventArchive.ts` after the server confirms them) |
+| `services/card/cardSession.ts` | `readPatientCard`, `appendToCard`; card and radio errors → `CardSessionError` codes with a message for the medic |
+| `services/card/cardImport.ts` | Card → this tablet: latest version of each form, read only, original IDs; history entry; transfer log (channel NFC) so this tablet never re-signs another tablet's forms; other tablets' events queued unchanged for the server (`relay:<eventId>` in the outbox — the server checks each against the tablet that wrote it) |
+| `services/card/cardFlow.ts` | What the screens call: `readCard`, `saveToCard` (keys from provisioning) |
+| `services/nfc/nfcReader.ts` + `android/…/nfc/CasevacNfcModule.kt` | Android reader mode (NFC-A, no NDEF check), IsoDep `transceive`; all DESFire logic and keys stay in JS |
+| `services/nfc/demoCards.ts` | Demo mode (below) |
+| `components/CardTapSheet.tsx` | One sheet for every tap: waiting · reading/writing · done · error + Try again |
+
+**Demo mode (no NFC — emulator, training).** When the tablet has no NFC radio the sheet shows **DEMO CARD**:
+simulated DESFire cards kept in this tablet's storage, "tapped" with a button. A demo card is built like the desk
+builds a real one (same layout, per-card keys, the patient's real signed credential from the identity directory)
+and is read and written through the same DESFire commands, so the full path is exercised. Making one needs the
+patient's signed credential, which only a dashboard medic login downloads (bundled demo logins have none). Card
+keys: the tablet's from the dashboard, else fixed public demo keys. Demo cards live on one tablet only; moving a
+card between two tablets needs a real card.
+
+**Tested** (`__tests__/cardSession.test.ts`, `cardTapSheet.test.tsx`): tablet A saves mid-way, tablet B reads A's
+records offline (imported read only, relayed, never re-signed), B appends, A's records unchanged byte for byte;
+a repeated tap writes nothing; wrong patient, withdrawn card and another unit's keys are refused; a write cut off
+half-way is written again on the next tap; a demo card keeps its records between taps.
+
+## 11. Card taps on the server, retries, synced history (Phase 4)
+
+- **Every tap is logged** (`services/card/cardActivity.ts`): read or write, worked or failed — card UID, the patient
+  the card proved (or the identity failure), withdrawn flag, records written (event IDs), records imported, what
+  the card held (envelopes, records used/free, writers), untrusted content counted by kind, medic, demo card or
+  not. No clinical content. Sync signs each as `card.read` / `card.written` (`outbox.ts`, ledger key
+  `card:<id>`); they never go onto a card, are not counted as "records waiting to sync", and the dashboard's
+  medical history leaves them out (they feed the card log, Phase 5).
+- **Sync state is changed one step at a time** (`withSyncStateLock` in `syncState.ts`): a sync run, a card write
+  and a card read queuing relayed events can overlap; each applies its change to the state as saved at that moment.
+- **Resume**: only events the server answered leave the outbox, so a connection dropped mid-push resumes at the
+  first unsent event, without repeats. **Retry** (`useAutoSync.ts`): a run that fails on the network is retried
+  after 5 s, 15 s, 30 s, then every 60 s; a success resets the gaps. Refusals and "not registered" are not retried
+  early (they need a person).
+- **Other tablets' records in patient history** (`sync/syncedRecords.ts`, `patients/patientHistory.ts`): pulled
+  evacuations show in Patient Identification and Casualty History, marked "From sync · <facility> tablet", and open
+  as a read-only report. They are not copied into this tablet's stores (Home figures stay this tablet's) and are
+  never re-sent; an evacuation this tablet also holds is listed once, from this tablet.
+
+## 12. Dashboard: card log, evacuation flow, alerts (Phase 5)
+
+- **NFC card log** (`/cards`, `card-activity-service.ts`): one row per card issued or withdrawn at the desk
+  (`nfc_card`) and per tablet tap (`card.read` / `card.written` events, newest first): when (tablet time) and when
+  synced, card UID, demo card or not, read / written (handover or "so far"), soldier, medic, facility and tablet,
+  records written or taken onto the tablet, card space used, failures. Search by card UID (colons optional),
+  soldier name / ID or medic ID; filter by action, facility, alerts only.
+- **Alerts** (worked out on the server from the tap plus what only the dashboard knows):
+
+  | Alert | Tone | When |
+  |---|---|---|
+  | Withdrawn card used | danger | the tablet flagged it, or the desk revoked / replaced the UID before the tap (also when the tablet's directory was out of date) |
+  | Failed signature | danger | identity `INVALID_SIGNATURE`, or card records not signed by their writer |
+  | Card not issued here | danger | a real (non-demo) card UID this desk never wrote |
+  | Entries out of order · Unreadable entries · Entries with another unit key | warn | the tablet's read found them (unreadable = usually a write cut off, retried) |
+  | Card could not be opened | warn | the tablet's keys did not open it |
+  | Identity check failed | warn | any other identity failure (revoked / replaced credential, unknown issuer…) |
+  | Card nearly full | warn | ≤ 8 of 56 records free after a write |
+
+- **Evacuation flow** (soldier profile, `#flow`; `evacuation-flow-service.ts`): stops in time order — issuing desk,
+  then each facility (RAP → ADS → FSC) — with every form (latest version) and card tap at that stop. Each form
+  says how it travelled: **On card** (listed in a `card.written` tap, any version), **Synced by its tablet**, or
+  **Relayed from card** (`event.received_via` is another tablet).
+- The dashboard's medical history panel stays forms-only.
+
+## 13. Open points
 
 - Same unit key across RAP, ADS and FSC (client decision; otherwise the next facility cannot read the card).
-- Write at handover only, or after every save (recommended: at handover).
-- Exact free memory on a real EV3 8K after file allocation (Phase 6).
+- A form that another team corrected after this tablet already imported it keeps the first version here (the
+  server has the latest).
+- Exact free memory on a real EV3 8K after file allocation (Phase 6); real-card timing of Android reader mode.

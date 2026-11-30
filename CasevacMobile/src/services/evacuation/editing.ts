@@ -213,6 +213,25 @@ export async function refreshEvacuationHistory(
   if (!existing || !assessment) {
     return;
   }
+  await history.upsert({
+    ...existing,
+    ...evacuationHistoryText({
+      assessment,
+      interventions,
+      handover,
+      evacuation,
+    }),
+  });
+}
+
+/** Title and one-line detail of an evacuation's history entry, from its records. */
+export function evacuationHistoryText(parts: {
+  assessment: InitialAssessment;
+  interventions: InterventionsRecord | null;
+  handover: HandoverRecord | null;
+  evacuation: EvacuationRecord | null;
+}): { title: string; detail: string } {
+  const { assessment, interventions, handover, evacuation } = parts;
   const title = evacuation
     ? HANDED_OVER_TITLE
     : handover
@@ -228,7 +247,7 @@ export async function refreshEvacuationHistory(
   ]
     .filter(Boolean)
     .join(' · ');
-  await history.upsert({ ...existing, title, detail });
+  return { title, detail };
 }
 
 /* ------------------------------- Screen ------------------------------- */

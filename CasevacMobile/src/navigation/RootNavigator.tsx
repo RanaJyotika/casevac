@@ -36,6 +36,11 @@ import {
 } from 'react-native';
 import { confirmLogOut } from '../components/AppShell';
 import {
+  canHaveCard,
+  CardTapSheet,
+  type CardTapPurpose,
+} from '../components/CardTapSheet';
+import {
   PatientPanel,
   PatientStrip,
   type PatientTabView,
@@ -43,14 +48,17 @@ import {
 import {
   PatientHeaderActionsProvider,
   PatientStripProvider,
+  SaveToCardProvider,
 } from './patientStripContext';
 import {
   AssessmentScreen,
+  patientLabel,
   type AssessmentPatient,
 } from '../screens/AssessmentScreen';
 import { EvacuationCompletedScreen } from '../screens/EvacuationCompletedScreen';
 import { HandoverScreen } from '../screens/HandoverScreen';
 import { DEFAULT_STATION } from '../services/auth/station';
+import { ChangePasswordScreen } from '../screens/ChangePasswordScreen';
 import { CasualtyHistoryScreen } from '../screens/CasualtyHistoryScreen';
 import { HistoryReportScreen } from '../screens/HistoryReportScreen';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -120,6 +128,7 @@ type Screen =
   | { name: 'ShareRecord'; assessmentId: string }
   | { name: 'ReceivePatient'; firstCode?: string }
   | { name: 'HistoryReport'; entry: HistoryEntry }
+  | { name: 'ChangePassword' }
   | {
       name: 'CasualtyHistory';
       casualtyId: string;
@@ -179,6 +188,7 @@ function identificationLabel(r: Identification): {
     case 'TRANSFER':
       return { name: r.patient.name, id: r.patient.displayId };
     case 'QR':
+    case 'NFC':
       return r.lookup.status === 'FOUND'
         ? { name: r.lookup.patient.fullName, id: r.lookup.patient.displayId }
         : {
@@ -245,6 +255,7 @@ const STEP_LABEL: Record<Screen['name'], string> = {
   ReceivePatient: 'Receiving from another tablet',
   HistoryReport: 'Viewing history',
   CasualtyHistory: 'Casualty history',
+  ChangePassword: 'Change password',
 };
 
 const SHORT_STAGE: Record<EvacuationStage, string> = {
@@ -326,6 +337,8 @@ export function RootNavigator() {
   >({});
   /** Tabs are saved only after this medic's saved tabs were restored. */
   const restoredFor = useRef<string | null>(null);
+  /** Open "tap the patient card" sheet (read, or save to card). */
+  const [cardTap, setCardTap] = useState<CardTapPurpose | null>(null);
 
   const activeStack = (s: NavState): Screen[] =>
     s.active === 'home'
@@ -569,6 +582,7 @@ export function RootNavigator() {
             number={activeTab?.number ?? nav.nextNumber}
             onBack={pop}
             onScanPatient={() => push({ name: 'ScanPatient' })}
+            onTapCard={() => setCardTap({ kind: 'read' })}
             onPatientIdentified={result =>
               replace({ name: 'PatientIdentification', result })
             }
@@ -622,6 +636,8 @@ export function RootNavigator() {
             }
           />
         );
+      case 'ChangePassword':
+        return <ChangePasswordScreen clinician={clinician} onBack={pop} />;
       case 'CasualtyHistory':
         return (
           <CasualtyHistoryScreen
@@ -725,6 +741,8 @@ export function RootNavigator() {
             onHandOver={() =>
               push({ name: 'ShareRecord', assessmentId: screen.assessmentId })
             }
+            medicId={clinician.id}
+            facility={clinician.station ?? DEFAULT_STATION}
             onSummary={entry => push({ name: 'HistoryReport', entry })}
             onNextCasualty={() => openTab([{ name: 'NewPatient' }])}
             onHome={goHome}
@@ -769,11 +787,13 @@ export function RootNavigator() {
           <HomeScreen
             clinician={clinician}
             onScanPatient={() => push({ name: 'ScanPatient' })}
+            onTapCard={() => setCardTap({ kind: 'read' })}
             onPatientIdentified={result =>
               push({ name: 'PatientIdentification', result })
             }
             onRegisterPatient={link => push({ name: 'RegisterPatient', link })}
             onReceivePatient={() => push({ name: 'ReceivePatient' })}
+            onChangePassword={() => push({ name: 'ChangePassword' })}
             onContinueEvacuation={continueEvacuation}
             onOpenRecord={row =>
               push({
@@ -788,6 +808,34 @@ export function RootNavigator() {
         );
     }
   })();
+
+  // "Save to card" (top bar) once a step of this evacuation is saved.
+  const cardTarget = (() => {
+    switch (screen.name) {
+      case 'Assessment':
+        return screen.assessmentId
+          ? { patient: screen.patient, assessmentId: screen.assessmentId }
+          : null;
+      case 'Interventions':
+        return { patient: screen.patient, assessmentId: screen.assessment.id };
+      case 'Handover':
+      case 'PrepareEvacuation':
+        return { patient: screen.patient, assessmentId: screen.assessmentId };
+      default:
+        return null;
+    }
+  })();
+  const onSaveToCard =
+    cardTarget && canHaveCard(cardTarget.patient.keys)
+      ? () =>
+          setCardTap({
+            kind: 'write',
+            assessmentId: cardTarget.assessmentId,
+            patientKeys: cardTarget.patient.keys,
+            patientLabel: patientLabel(cardTarget.patient),
+            handover: false,
+          })
+      : null;
 
   const patientProps = {
     tabs: tabViews,
@@ -806,7 +854,28 @@ export function RootNavigator() {
       key={`${nav.active}:${stack.length}:${screen.name}`}
       style={styles.screen}
     >
-      {content}
+      <SaveToCardProvider value={onSaveToCard}>{content}</SaveToCardProvider>
+      {cardTap ? (
+        <CardTapSheet
+          visible
+          purpose={cardTap}
+          medicId={clinician.id}
+          facility={clinician.station ?? DEFAULT_STATION}
+          onClose={() => setCardTap(null)}
+          onRead={outcome => {
+            setCardTap(null);
+            const result = outcome.read.identification;
+            if (!result.ok) {
+              return;
+            }
+            if (screen.name === 'NewPatient') {
+              replace({ name: 'PatientIdentification', result });
+            } else {
+              push({ name: 'PatientIdentification', result });
+            }
+          }}
+        />
+      ) : null}
     </View>
   );
 

@@ -65,6 +65,10 @@ import { BodyDiagram } from '../components/BodyDiagram';
 import { OfficerCard } from './HandoverScreen';
 import { colors, layout, radius, spacing, typography } from '../theme/tokens';
 import { formatDateTime } from '../utils/format';
+import {
+  getSyncedRecords,
+  type SyncedRecords,
+} from '../services/sync/syncedRecords';
 
 interface HistoryReportScreenProps {
   entry: HistoryEntry;
@@ -76,6 +80,8 @@ interface HistoryReportScreenProps {
   evacuationStore?: EvacuationStore;
   /** Offered once the evacuation is complete (handed over). */
   onHandOver?: (assessmentId: string) => void;
+  /** Other tablets' evacuations pulled by sync (read only). */
+  synced?: Pick<SyncedRecords, 'get'>;
 }
 
 const NOT_RECORDED = 'Not recorded';
@@ -486,7 +492,9 @@ export function HistoryReportScreen({
   handoverStore,
   evacuationStore,
   onHandOver,
+  synced,
 }: HistoryReportScreenProps) {
+  const fromSync = entry.source === 'SYNC';
   // undefined = loading, null = no detailed report on this tablet.
   const [loaded, setLoaded] = useState<Loaded | null | undefined>(undefined);
   const report = loaded?.assessment ?? loaded?.interventions;
@@ -514,8 +522,18 @@ export function HistoryReportScreen({
       const e = a
         ? await (evacuationStore ?? getEvacuationStore()).findByAssessment(a.id)
         : null;
-      return a || r
-        ? { assessment: a, interventions: r, handover: h, evacuation: e }
+      if (a || r) {
+        return { assessment: a, interventions: r, handover: h, evacuation: e };
+      }
+      // Not on this tablet: another tablet's evacuation, pulled by sync.
+      const remote = await (synced ?? getSyncedRecords()).get(entry.id);
+      return remote
+        ? {
+            assessment: remote.assessment,
+            interventions: remote.interventions,
+            handover: remote.handover,
+            evacuation: remote.evacuation,
+          }
         : null;
     };
     find()
@@ -532,7 +550,14 @@ export function HistoryReportScreen({
     return () => {
       cancelled = true;
     };
-  }, [entry.id, store, interventionsStore, handoverStore, evacuationStore]);
+  }, [
+    entry.id,
+    store,
+    interventionsStore,
+    handoverStore,
+    evacuationStore,
+    synced,
+  ]);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -579,6 +604,13 @@ export function HistoryReportScreen({
           {!loaded ? (
             <Text style={styles.metaText}>
               Recorded {formatDateTime(entry.at)} by {entry.recordedBy}
+            </Text>
+          ) : null}
+          {fromSync ? (
+            <Text style={styles.metaText}>
+              From sync · recorded on another tablet (
+              {entry.sourceDetail ?? 'unit'}). Read only — it stays that
+              tablet's record.
             </Text>
           ) : null}
         </View>
@@ -663,7 +695,7 @@ export function HistoryReportScreen({
           </>
         )}
 
-        {loaded?.evacuation && loaded.assessment && onHandOver ? (
+        {loaded?.evacuation && loaded.assessment && onHandOver && !fromSync ? (
           <PrimaryButton
             title="Hand over to next team"
             onPress={() => onHandOver(loaded.assessment!.id)}
