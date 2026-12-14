@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Nfc } from "lucide-react";
 import { confirmCardIssuedAction, prepareCardIssueAction } from "@/app/actions/card-actions";
@@ -38,6 +38,14 @@ type Phase =
 
 const POLL_MS = 1500;
 
+/**
+ * Opened through a web address, the browser asks the viewer for permission
+ * before a page may reach a program on their PC. So look for the card writer
+ * by itself only on the dashboard PC; elsewhere wait until it is asked for.
+ */
+const neverChanges = () => () => {};
+const onDashboardPc = () => ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+
 const formatUid = (uid: string) => uid.match(/.{2}/g)?.join(":") ?? uid;
 
 async function readStatus(url: string): Promise<WriterStatus | null> {
@@ -69,6 +77,9 @@ export function CardWriter({
   const [link, setLink] = useState<Link>({ kind: "checking" });
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const busy = useRef(false);
+  const isLocal = useSyncExternalStore(neverChanges, onDashboardPc, () => false);
+  const [asked, setAsked] = useState(false);
+  const looking = isLocal || asked;
 
   const poll = useCallback(async () => {
     if (busy.current) return;
@@ -77,10 +88,11 @@ export function CardWriter({
   }, [writerUrl]);
 
   useEffect(() => {
+    if (!looking) return;
     void poll();
     const id = setInterval(() => void poll(), POLL_MS);
     return () => clearInterval(id);
-  }, [poll]);
+  }, [poll, looking]);
 
   const write = async (uid: string) => {
     busy.current = true;
@@ -130,7 +142,7 @@ export function CardWriter({
         <span className="flex items-center gap-2 text-sm font-semibold">
           <Nfc className="size-4" aria-hidden /> Card writer
         </span>
-        {link.kind === "checking" ? <Badge>Checking…</Badge> : null}
+        {looking && link.kind === "checking" ? <Badge>Checking…</Badge> : null}
         {link.kind === "offline" ? <Badge tone="warn">Not running</Badge> : null}
         {status ? (
           <Badge tone={status.mode === "simulated" ? "info" : "ok"}>
@@ -138,6 +150,18 @@ export function CardWriter({
           </Badge>
         ) : null}
       </div>
+
+      {!looking ? (
+        <>
+          <p className="text-sm text-ink-2">
+            Writing a card needs the USB NFC reader and the card writer program on this PC. Your browser may ask for
+            permission to connect to it.
+          </p>
+          <Button variant="secondary" size="sm" onClick={() => setAsked(true)}>
+            Connect card writer
+          </Button>
+        </>
+      ) : null}
 
       {link.kind === "offline" ? (
         <p className="text-sm text-ink-2">

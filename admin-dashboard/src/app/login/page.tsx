@@ -11,6 +11,8 @@ export default async function LoginPage() {
   if (await getSession()) redirect("/dashboard");
   const account = demoAdminAccount();
   const configured = account.password.length > 0;
+  // Only on the development server: a shared link must not give the ID away.
+  const showHints = process.env.NODE_ENV !== "production";
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -35,11 +37,13 @@ export default async function LoginPage() {
             </Alert>
           ) : null}
           <div className="rounded-md border border-line bg-surface p-6">
-            <LoginForm demoAdminId={account.id} />
+            <LoginForm exampleId={showHints ? account.id : undefined} />
           </div>
-          <p className="text-center text-xs text-muted">
-            Demo account ID: <span className="font-mono">{account.id}</span> · password is set in .env.local
-          </p>
+          {showHints ? (
+            <p className="text-center text-xs text-muted">
+              Demo account ID: <span className="font-mono">{account.id}</span> · password is set in .env.local
+            </p>
+          ) : null}
         </div>
       </main>
     </div>

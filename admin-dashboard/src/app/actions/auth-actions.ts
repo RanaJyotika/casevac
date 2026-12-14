@@ -2,7 +2,8 @@
 
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
-import { endSession, getSession, startSession, verifyDemoCredentials } from "@/lib/auth/session";
+import { attemptAdminSignIn } from "@/lib/auth/admin-sign-in";
+import { endSession, getSession, startSession } from "@/lib/auth/session";
 import { ok, runTransaction } from "@/lib/services/common";
 import { readForm } from "./helpers";
 
@@ -15,10 +16,11 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
     return { status: "error", message: "Please complete both fields.", fieldErrors, values: { adminId } };
   }
 
-  const actor = verifyDemoCredentials(adminId, password);
-  if (!actor) {
-    return { status: "error", message: "Administrator ID or password not recognised.", values: { adminId } };
+  const signIn = attemptAdminSignIn(adminId, password);
+  if (!signIn.ok) {
+    return { status: "error", message: signIn.message, values: { adminId } };
   }
+  const { actor } = signIn;
   await startSession(actor);
   await runTransaction(actor, async (_tx, audit) => {
     await audit("ADMIN_SIGNED_IN", "SYSTEM", null, `${actor.id} signed in (demo session)`);

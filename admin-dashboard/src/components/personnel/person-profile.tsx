@@ -105,8 +105,8 @@ function SoldierProfile({
           className="min-w-0 flex-[999_1_460px]"
           footer={
             <>
-              Mobile availability: <strong>not provisioned</strong> — there is no backend sync yet, so medic phones
-              cannot resolve this QR.
+              On medic tablets: new soldiers and changes are downloaded at the medic&rsquo;s next{" "}
+              <strong>online sign-in</strong>. Until then a tablet does not show this soldier&rsquo;s latest details.
             </>
           }
         >

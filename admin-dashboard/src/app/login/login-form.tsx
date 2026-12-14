@@ -7,7 +7,7 @@ import { Alert } from "@/components/ui/layout";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { IDLE_STATE } from "@/lib/action-state";
 
-export function LoginForm({ demoAdminId }: { demoAdminId: string }) {
+export function LoginForm({ exampleId }: { exampleId?: string }) {
   const [state, formAction] = useActionState(loginAction, IDLE_STATE);
   const showSummary = state.status === "error" && !state.fieldErrors;
   return (
@@ -22,7 +22,7 @@ export function LoginForm({ demoAdminId }: { demoAdminId: string }) {
         label="Administrator ID"
         required
         autoComplete="username"
-        placeholder={`e.g. ${demoAdminId}`}
+        placeholder={exampleId ? `e.g. ${exampleId}` : undefined}
         defaultValue={state.values?.adminId}
         error={state.fieldErrors?.adminId}
       />

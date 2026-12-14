@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>JEEVAN test guide</title>
+<style>
+@page{size:A4;margin:16mm}
+body{font:11pt/1.5 "Segoe UI",Arial,sans-serif;color:#1b2733;max-width:178mm;margin:0 auto;padding:12px}
+h1{font-size:21pt;margin:0 0 2mm} h2{font-size:13.5pt;margin:7mm 0 2mm;color:#234a66;break-after:avoid}
+p{margin:0 0 2.5mm} ol,ul{margin:0 0 2mm;padding-left:6mm} li{margin-bottom:1.4mm;break-inside:avoid}
+table{border-collapse:collapse;width:100%;margin:2mm 0} td,th{border:1px solid #ccd5dd;padding:2mm 3mm;text-align:left;vertical-align:top}
+th{background:#eef3f7;width:34%} .fill{background:#fff1a8;font-weight:600}
+.note{border-left:3px solid #234a66;background:#f3f7fa;padding:2.5mm 4mm;margin:3mm 0;break-inside:avoid}
+</style></head><body>
+<h1>JEEVAN test guide</h1>
+<p>This guide follows one casualty from start to finish: you register a soldier and a medic on the web dashboard, the medic records the casualty on the tablet, and the record appears on the dashboard. It takes about 20 minutes.</p>
+
+<h2>What you need</h2>
+<table>
+<tr><th>Computer with a browser</th><td>Dashboard address: <span class="fill">[DASHBOARD LINK]</span></td></tr>
+<tr><th>Dashboard sign-in</th><td>Sent to you separately.</td></tr>
+<tr><th>Android tablet with a camera</th><td>Android 7 or later, connected to the internet. App file: <span class="fill">[APP DOWNLOAD LINK]</span></td></tr>
+</table>
+<div class="note"><strong>Please use made-up names and details only.</strong> This is a test system, so do not enter real soldiers, medics or medical information.</div>
+<p>To install the app, open the app file on the tablet. Android may ask you to allow installing apps from this source; allow it and continue. The dashboard goes to sleep when nobody uses it, so <strong>open the dashboard link first</strong> and allow about a minute for it to appear.</p>
+
+<h2>1. Register a soldier (dashboard)</h2>
+<ol>
+<li>Sign in to the dashboard and open <strong>Register Soldier</strong>.</li>
+<li>Fill in the name, service number, rank and unit, then click <strong>Register &amp; issue QR</strong>.</li>
+<li>The soldier&rsquo;s page opens with a patient ID (such as PAT-00001) and a QR code. In real use this QR is printed on the wristband. For the test, leave it open on the screen.</li>
+</ol>
+
+<h2>2. Register a medic and create the tablet login (dashboard)</h2>
+<ol>
+<li>Open <strong>Register Medic / Doctor</strong> in a second browser tab, fill in the form and click <strong>Register personnel</strong>.</li>
+<li>On the medic&rsquo;s page click <strong>Generate app login</strong>, choose the station <strong>RAP</strong> and click <strong>Generate</strong>.</li>
+<li>Write down the user ID and password.</li>
+</ol>
+
+<h2>3. Sign in on the tablet</h2>
+<ol>
+<li>Open the app, select station <strong>RAP</strong>, enter the user ID and password, and tap <strong>Login</strong>.</li>
+</ol>
+<p>The tablet must be online for this first sign-in. It downloads the list of soldiers, so register the soldier before signing in. If you add another soldier later, log out and log in again while online.</p>
+
+<h2>4. Record the casualty (tablet)</h2>
+<ol>
+<li>On Home tap <strong>Scan QR Tag</strong> and point the camera at the QR on the computer screen. You can also type the patient ID in the search box.</li>
+<li>Check that the right soldier is shown and tap <strong>Start Evacuation</strong>.</li>
+<li>Fill in the <strong>Initial Casualty Assessment</strong> and tap <strong>Save &amp; Continue</strong>.</li>
+<li>Fill in <strong>Interventions &amp; Triage</strong> and tap <strong>Save</strong>.</li>
+</ol>
+
+<h2>5. See it on the dashboard</h2>
+<ol>
+<li>Go back to <strong>Home</strong> on the tablet. Records are sent automatically when there is a connection; <strong>Sync now</strong> sends them at once.</li>
+<li>On the dashboard open <strong>Casualty Records</strong>. The page updates by itself. The casualty is shown as <strong>Not handed over</strong>, with the waiting time.</li>
+<li>Click the name to see everything the medic recorded.</li>
+</ol>
+
+<h2>6. Work without a network</h2>
+<ol>
+<li>Turn on airplane mode on the tablet.</li>
+<li>Open the same casualty, complete <strong>Handover Details</strong> and <strong>Prepare Evacuation</strong>, and save both. Everything keeps working, and Home shows how many records are waiting.</li>
+<li>Turn airplane mode off and tap <strong>Sync now</strong> on Home.</li>
+<li>On the dashboard the casualty changes to <strong>Handed over</strong>.</li>
+</ol>
+
+<h2>How this works in real use</h2>
+<table>
+<tr><th>At base</th><td>The registration office registers soldiers and prints their QR wristbands. It also creates logins for medics and doctors, who sign in once online.</td></tr>
+<tr><th>In the field</th><td>The medic scans the wristband and records treatment. No network is needed. A casualty can be passed to the next team&rsquo;s tablet by QR or Bluetooth.</td></tr>
+<tr><th>Back in network</th><td>The tablet sends its saved records. The dashboard shows each casualty&rsquo;s treatment, triage and stage, and when each tablet was last in contact.</td></tr>
+</table>
+
+<h2>If something does not work</h2>
+<table>
+<tr><th>First sign-in fails</th><td>Make sure the dashboard link opens in a browser, then try again. Check the internet connection and that the station on the tablet matches the one chosen for the login.</td></tr>
+<tr><th>Soldier not found</th><td>Log out and log in again while online, so the tablet downloads the latest list.</td></tr>
+<tr><th>&ldquo;Too many wrong sign-in attempts&rdquo;</th><td>Wait five minutes and try again.</td></tr>
+<tr><th>Dashboard does not open</th><td>Wait a minute and reload the page: it may be waking up. If it still does not open, please contact us.</td></tr>
+</table>
+<h2>Not part of this test</h2>
+<ul>
+<li>Writing NFC cards, which needs a USB card writer.</li>
+<li>&ldquo;Request an account&rdquo; and changing the password from the app, which do not reach the dashboard yet. Create logins and reset passwords on the dashboard.</li>
+</ul>
+</body></html>

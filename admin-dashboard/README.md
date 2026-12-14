@@ -128,3 +128,14 @@ tests/                 Vitest service tests
   the hardware arrives. The card's top-level (PICC) master key is left at the factory default for now, so DESFire
   tools could wipe a card (not read it). Locking it needs legacy DES authentication — see NFC_CARD_FORMAT.md §9.
 * Role changes between medic / doctor / other categories require a new registration (display IDs are permanent).
+
+## Online copy for testing (Render + Neon)
+
+1. Create a PostgreSQL 18 project at Neon and put its connection string in `.env.cloud` as `CLOUD_DATABASE_URL=…`.
+2. `npm run cloud:setup` creates the app role, applies the migrations, copies the local data (only into an empty
+   database) and writes `.env.render`. Both files hold secrets and are ignored by git.
+3. At Render create a Web Service from this repository: root directory `admin-dashboard`, build command
+   `npm ci --include=dev && npm run build`, start command `npm run start`, health check path `/api/mobile/health`, and
+   the contents of `.env.render` as environment variables.
+
+Free Render services sleep after 15 minutes without use and take about a minute to wake.

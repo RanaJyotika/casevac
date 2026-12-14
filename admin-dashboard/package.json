@@ -15,6 +15,7 @@
     "demo:patients": "tsx --env-file-if-exists=.env.local scripts/seed-demo-patients.ts",
     "db:setup": "node --env-file-if-exists=.env.local scripts/db-setup.mjs",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/db-migrate.mjs",
+    "cloud:setup": "node --env-file=.env.local --env-file-if-exists=.env.cloud scripts/cloud-setup.mjs",
     "db:import": "tsx --env-file-if-exists=.env.local scripts/db-import.ts",
     "test:pg": "vitest run --config vitest.pg.config.mts",
     "card:keygen": "node scripts/generate-card-keys.mjs",

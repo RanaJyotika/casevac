@@ -88,7 +88,7 @@ export function StaffForm({
         <TextField name="unit" label="Unit / facility" required maxLength={80} defaultValue={v.unit} error={e.unit} />
         <TextField name="professionalRegistration" label="Professional registration" maxLength={60} defaultValue={v.professionalRegistration} error={e.professionalRegistration} hint="Where applicable. Not verified in the demo." />
         <TextField name="contactPhone" label="Contact phone" type="tel" maxLength={20} defaultValue={v.contactPhone} error={e.contactPhone} />
-        <SelectField name="status" label="Account status" options={toOptions(STATUS_OPTIONS)} defaultValue={v.status || "ACTIVE"} error={e.status} hint="Sign-in credentials are not issued in the MVP." />
+        <SelectField name="status" label="Account status" options={toOptions(STATUS_OPTIONS)} defaultValue={v.status || "ACTIVE"} error={e.status} hint="For medical staff, generate the tablet sign-in from the profile after saving." />
         <PhotoField defaultValue={v.photo} error={e.photo} />
       </fieldset>
 
