@@ -8,6 +8,8 @@
  * appear. Stored in app-private storage on the tablet.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { TreatingDoctor } from '../account/doctorList';
+import { currentUnitName } from './coy';
 import type { BloodGroup, RhFactor, Sex } from '../identity/types';
 
 const STORAGE_KEY = 'casevac.fieldPatients.v1';
@@ -22,6 +24,7 @@ export interface FieldPatientInput {
   bloodGroup: BloodGroup;
   rhFactor: RhFactor;
   unit: string;
+  treatingDoctor?: TreatingDoctor | null;
 }
 
 /** What the medic scanned or typed before registering, kept for later linking. */
@@ -41,6 +44,8 @@ export interface FieldPatient {
   bloodGroup: BloodGroup;
   rhFactor: RhFactor;
   unit: string;
+  /** Absent when no doctor was selected at registration. */
+  treatingDoctor?: TreatingDoctor;
   registeredAt: string;
   /** User ID of the medic who registered the patient. */
   registeredBy: string;
@@ -97,7 +102,12 @@ export class FieldRegistry {
     try {
       const raw = await this.storage.getItem(STORAGE_KEY);
       const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed)
+        ? parsed.map((p: FieldPatient) => ({
+            ...p,
+            unit: currentUnitName(p.unit ?? ''),
+          }))
+        : [];
     } catch {
       return [];
     }
@@ -146,6 +156,9 @@ export class FieldRegistry {
       bloodGroup: input.bloodGroup,
       rhFactor: input.rhFactor,
       unit: input.unit.trim(),
+      ...(input.treatingDoctor
+        ? { treatingDoctor: input.treatingDoctor }
+        : {}),
       registeredAt: new Date().toISOString(),
       registeredBy,
       link,

@@ -69,6 +69,8 @@ export async function resumeEvacuation(
     bloodGroup: who.bloodGroup,
     rhFactor: who.rhFactor,
     keys: assessment.patientKeys,
+    unit: assessment.patientUnit ?? who.unit,
+    treatingDoctor: assessment.treatingDoctor ?? null,
   };
   const trail: ResumeTrail = {
     assessmentId,

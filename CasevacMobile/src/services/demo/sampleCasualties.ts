@@ -139,6 +139,7 @@ async function officer(
 async function buildEpisode(
   e: SampleEpisode,
   who: Who,
+  unit: string,
   medicId: string,
   now: number,
   directory: IdentityDirectory,
@@ -153,6 +154,7 @@ async function buildEpisode(
     id: `ASM-DEMO-${e.id}`,
     ...base,
     recordedAt: iso(a.minAgo),
+    patientUnit: unit,
     conscious: a.conscious,
     incident: {
       occurredAt: iso(e.injuredMinAgo),
@@ -318,7 +320,7 @@ export async function loadSampleCasualties(
       first.recordedBy ?? medicId,
     );
     for (const e of c.episodes) {
-      const r = await buildEpisode(e, who, medicId, now, directory);
+      const r = await buildEpisode(e, who, c.unit, medicId, now, directory);
       assessments.push(r.assessment);
       r.interventions && interventions.push(r.interventions);
       r.handover && handovers.push(r.handover);

@@ -33,7 +33,7 @@ Each screen is redrawn in landscape as below.
 | 6 + 7 | Interventions & Triage (combined) | M11 + M07B | One screen: A Initial interventions (bleeding control + method + tourniquet time, airway, breathing, splinting, O₂, medication rows) · B Triage cards (1 RED / 2 YELLOW / 3 GREEN / 4 BLACK) pre-filled from the assessment status + provisional diagnosis · C Additional remarks. **Save** → Patient Details (history) |
 | 8 | Handover Details | M13 | Opens after 6 + 7 Save. A Place of initiation: RAP / ADS / FSC cards, pre-selected with the place last used on the tablet (no GPS) · B Date + time pickers, filled with now · C Receiving medical officer: search staff list (name or personnel ID, downloaded from the dashboard at sign-in) → card with photo, name, rank, designation, role, age, ID, unit, phone; "not in list" manual entry marked not verified · D Next course of action, for the login unit: Continue Treatment at RAP (or ADS), Evacuate to Next Higher Facility, Other (Specify). **Save & Continue** → status **In transit** → 9 |
 | 9 | Prepare Evacuation | M13B | Final step. A Date + time of evacuation (filled with now) · B Assisted by MO? Yes/No · C Assisted by NA? Yes/No · D Patient condition during evacuation: triage cards pre-filled with the latest triage + optional notes · E Mode: Ambulance (ground) / Helicopter (air) / Stretcher (manual / on-site), one choice. **Save** → status **Handed over**, record read only |
-| 10 | Evacuation Completed | M19 | Opens after 9 Save. Completion card (patient, Handed over, condition, mode) + delivery status (Not yet on the next team's tablet / Sent — not yet confirmed / Received by MED-… at time). Actions: **Hand over to next team** (M20: Show QR or Share via Bluetooth) · Summary of total evacuation (full read-only report) · Track case · Generate report (coming next) · Record next casualty (→ Scan). Next team: Home → **Receive patient** (M21: Scan QR or Receive via Bluetooth) → Open patient record |
+| 10 | Evacuation Completed | M19 | Opens after 9 Save. Completion card (patient, Handed over, condition, mode) + delivery status (Not yet on the next team's tablet / Sent — not yet confirmed / Received by MED-… at time). Actions: **Hand over to next team** (M20: Show QR or Share via Bluetooth) · Summary of total evacuation (full read-only report) · Track case · Generate report (full record on Android's print screen: print or save as PDF, offline) · Record next casualty (→ Scan). Next team: Home → **Receive patient** (M21: Scan QR or Receive via Bluetooth) → Open patient record |
 
 **Open for client confirmation:** the wireframe orders Handover (8) before Prepare Evacuation (9); the Point A → B
 flow suggests preparing the evacuation first. "Evacuation Completed" must not imply that a digital transfer was
@@ -91,16 +91,16 @@ received or acknowledged (M14 status rules still apply).
   storage exists). Receive Handover and Track Casualty are reached from the side navigation.
 - **Summary cards:** Total Casualties; Critical (RED); Moderate (YELLOW); Stable (GREEN); Deceased / Expectant
   (BLACK); Active Evacuations; Pending Handover; Completed Evacuations. Triage cards show colour **and** label and count.
-- **Chart 1 — Casualties by Coy:** stacked bar, one bar per Coy (6 Coys, e.g. Alpha–Foxtrot),
+- **Chart 1 — Casualties by COY:** stacked bar, one bar per COY (6 COYs, e.g. Alpha, Bravo, Charlie, Delta, HQ, SP),
   segments RED/YELLOW/GREEN/BLACK, total per bar.
 - **Chart 2 — Casualties by category:** horizontal bar with the count beside each bar (e.g. RED – 12).
-- **Recent casualty activity:** table — casualty ID, patient name, Coy, status, last update time; row → M12.
+- **Recent casualty activity:** table — casualty ID, patient name, COY, status, last update time; row → M12.
 - **Evacuation status:** vertical flow Awaiting pickup → In transfer → Handed over → Completed, with counts.
   Provisional definitions: Active = not Completed; Pending handover = Awaiting pickup + In transfer. These are
   operational stages, not digital transfer states.
 - **Data scope:** figures count records **on this tablet** until server sync exists; label "On this tablet · updated HH:MM".
 - **Empty states:** no casualties yet (cards show 0, charts show an explanation, not blank axes).
-- **Depends on:** triage category and Coy recorded per casualty (REQUIREMENTS FR-28, FR-29); evacuation
+- **Depends on:** triage category and COY recorded per casualty (REQUIREMENTS FR-28, FR-29); evacuation
   status definitions (client decision).
 
 ## M03 — Scan Patient QR / Manual ID
@@ -270,7 +270,7 @@ received or acknowledged (M14 status rules still apply).
 **Purpose:** Close the evacuation record with a reviewable summary (client screen 10).
 
 - **Displays:** casualty identity, triage category, interventions, timeline, handover and transfer status (honest — see M14).
-- **Actions:** Next Casualty; Track Case; Summary of Total Evacuation; Generate Report (later).
+- **Actions:** Next Casualty; Track Case; Summary of Total Evacuation; Generate Report (print / save as PDF).
 - **Rules:** "Completed" means the evacuation record is closed on this tablet, not that a digital transfer was received.
 
 ---

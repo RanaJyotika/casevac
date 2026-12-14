@@ -53,6 +53,7 @@ import {
 } from './interventions';
 
 const ASSESSMENT_TITLE = 'Initial casualty assessment';
+export const ENTERED_IN_ERROR_TITLE = 'Deleted — entered in error';
 
 const yesNo = (v: boolean | null): YesNo | null =>
   v === null ? null : v ? 'YES' : 'NO';
@@ -74,6 +75,8 @@ export function assessmentToForm(a: InitialAssessment): AssessmentForm {
   const other = labels.filter(m => !known.has(m) || m === MOI_OTHER);
   const checked = new Set<MarchKey>(a.march.checked);
   return {
+    patientUnit: a.patientUnit,
+    treatingDoctor: a.treatingDoctor ?? null,
     conscious: a.conscious ? 'YES' : 'NO',
     occurredDate: occurred ? toDateValue(occurred) : null,
     // One date and time of injury now. A record with only the old separate
@@ -213,7 +216,9 @@ export async function refreshEvacuationHistory(
   if (!existing || !assessment) {
     return;
   }
-  const title = evacuation
+  const title = assessment.enteredInError
+    ? ENTERED_IN_ERROR_TITLE
+    : evacuation
     ? HANDED_OVER_TITLE
     : handover
     ? IN_TRANSIT_TITLE
@@ -221,6 +226,9 @@ export async function refreshEvacuationHistory(
     ? EVACUATION_TITLE
     : ASSESSMENT_TITLE;
   const detail = [
+    assessment.enteredInError
+      ? `Reason: ${assessment.enteredInError.reason}`
+      : '',
     evacuation ? summariseEvacuation(evacuation) : '',
     handover ? summariseHandover(handover) : '',
     interventions ? summariseInterventions(interventions) : '',
@@ -229,6 +237,31 @@ export async function refreshEvacuationHistory(
     .filter(Boolean)
     .join(' · ');
   await history.upsert({ ...existing, title, detail });
+}
+
+/**
+ * "Delete": marks the whole evacuation entered in error. Nothing is erased —
+ * see audit.ts.
+ */
+export async function deleteEvacuation(
+  assessmentId: string,
+  by: string,
+  reason: string,
+): Promise<void> {
+  await getAssessmentStore().setEnteredInError(
+    assessmentId,
+    { at: new Date().toISOString(), by, reason: reason.trim() },
+    by,
+  );
+  await refreshEvacuationHistory(assessmentId);
+}
+
+export async function restoreEvacuation(
+  assessmentId: string,
+  by: string,
+): Promise<void> {
+  await getAssessmentStore().setEnteredInError(assessmentId, null, by);
+  await refreshEvacuationHistory(assessmentId);
 }
 
 /* ------------------------------- Screen ------------------------------- */

@@ -96,6 +96,8 @@ interface PrepareEvacuationScreenProps {
   draftKey?: string;
   interventionsStore?: InterventionsStore;
   assessmentStore?: AssessmentStore;
+  /** Correcting a saved record: Save returns to it, not to the next step. */
+  editing?: boolean;
 }
 
 type SectionKey = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
@@ -120,6 +122,7 @@ export function PrepareEvacuationScreen({
   draftKey,
   interventionsStore,
   assessmentStore,
+  editing = false,
 }: PrepareEvacuationScreenProps) {
   const { width } = useWindowDimensions();
   const wide = width >= 900;
@@ -210,7 +213,7 @@ export function PrepareEvacuationScreen({
     setSaveError(null);
     try {
       if (saved) {
-        await evacuations.update(saved.id, result.value);
+        await evacuations.update(saved.id, result.value, recordedBy);
         await refreshEvacuationHistory(assessmentId);
       } else {
         await evacuations.save(result.value, {
@@ -529,15 +532,17 @@ export function PrepareEvacuationScreen({
           </FormSection>
         )}
 
-        <Notice
-          tone="warning"
-          title="Final step"
-          message={
-            atRap
-              ? `Saving completes this record with the decision to continue treatment at the ${staysAt}. The record becomes read only.`
-              : 'Saving completes the evacuation record. The casualty shows as Handed over and the record becomes read only.'
-          }
-        />
+        {editing ? null : (
+          <Notice
+            tone="warning"
+            title="Final step"
+            message={
+              atRap
+                ? `Saving completes this record with the decision to continue treatment at the ${staysAt}. Later corrections are made from the casualty’s history.`
+                : 'Saving completes the evacuation record. The casualty shows as Handed over. Later corrections are made from the casualty’s history.'
+            }
+          />
+        )}
         {errorCount ? (
           <Notice
             tone="error"
@@ -555,10 +560,14 @@ export function PrepareEvacuationScreen({
         <View style={[styles.actions, wide && styles.actionsWide]}>
           <View style={wide ? styles.actionMain : undefined}>
             <PrimaryButton
-              title="Save"
+              title={editing ? 'Save changes' : 'Save'}
               onPress={save}
               loading={saving}
-              accessibilityHint="Completes the evacuation record; it becomes read only"
+              accessibilityHint={
+                editing
+                  ? 'Updates this record and returns to it'
+                  : 'Completes the evacuation record'
+              }
             />
           </View>
           <View style={wide ? styles.actionSide : undefined}>

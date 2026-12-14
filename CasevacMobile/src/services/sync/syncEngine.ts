@@ -51,6 +51,11 @@ export interface SyncDeps {
     identity: DeviceIdentity,
     clock: { offsetMs: number },
   ) => SyncTransport;
+  /**
+   * Quick check before sending. Uploads may take long on a weak link, so
+   * their timeout is long; this tells an absent server apart much sooner.
+   */
+  reachable?: () => Promise<boolean>;
   now?: () => number;
 }
 
@@ -112,6 +117,10 @@ async function syncOnce(deps: SyncDeps): Promise<SyncOutcome> {
     state.registration?.deviceId !== identity.deviceId
   ) {
     return done('NOT_REGISTERED');
+  }
+
+  if (deps.reachable && !(await deps.reachable())) {
+    return done('OFFLINE');
   }
 
   const clock = { offsetMs: state.clockOffsetMs };

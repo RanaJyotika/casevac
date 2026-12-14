@@ -31,6 +31,7 @@ import {
 } from '../services/evacuation/editing';
 import {
   AppHeader,
+  DoctorPicker,
   FormField,
   Icon,
   Notice,
@@ -60,6 +61,7 @@ import {
   type Mechanism,
   type SystemicExam,
 } from '../services/evacuation/assessment';
+import type { TreatingDoctor } from '../services/account/doctorList';
 import type { BloodGroup, RhFactor } from '../services/identity/types';
 import {
   colors,
@@ -80,6 +82,9 @@ export interface AssessmentPatient {
   rhFactor: RhFactor;
   /** Every key the patient is known by, for history. */
   keys: string[];
+  /** Unit and treating doctor as entered so far; editable in the form. */
+  unit?: string;
+  treatingDoctor?: TreatingDoctor | null;
 }
 
 interface AssessmentScreenProps {
@@ -97,6 +102,11 @@ interface AssessmentScreenProps {
    * the form shows the saved answers and Save updates that record.
    */
   assessmentId?: string;
+  /**
+   * Correcting a saved record opened from its history: Save returns there
+   * instead of going on to the next step.
+   */
+  editing?: boolean;
 }
 
 type SectionKey = 'A' | 'B' | 'C' | 'D';
@@ -221,13 +231,18 @@ export function AssessmentScreen({
   store,
   draftKey,
   assessmentId,
+  editing = false,
 }: AssessmentScreenProps) {
   const { width } = useWindowDimensions();
   const wide = width >= 900;
   const assessments = store ?? getAssessmentStore();
   const [form, setForm, clearDraft] = useDraftState<AssessmentForm>(
     draftKey,
-    EMPTY_ASSESSMENT,
+    {
+      ...EMPTY_ASSESSMENT,
+      patientUnit: patient.unit,
+      treatingDoctor: patient.treatingDoctor ?? null,
+    },
   );
   const { saved, loading } = useSavedStep(
     async () => (assessmentId ? assessments.get(assessmentId) : null),
@@ -290,7 +305,11 @@ export function AssessmentScreen({
     try {
       let record: InitialAssessment;
       if (saved) {
-        record = await assessments.update(saved.id, result.value);
+        record = await assessments.update(
+          saved.id,
+          result.value,
+          recordedBy,
+        );
         await refreshEvacuationHistory(saved.id);
       } else {
         record = await assessments.save(result.value, {
@@ -345,6 +364,28 @@ export function AssessmentScreen({
           <View style={styles.bloodChip}>
             <Icon name="droplet" size={16} color={colors.error} />
             <Text style={styles.bloodText}>{blood}</Text>
+          </View>
+        </View>
+
+        {/* Carried from patient details; can be corrected here too. */}
+        <View style={[styles.details, styles.grid]}>
+          <View style={half}>
+            <FormField
+              label="Unit"
+              value={form.patientUnit ?? patient.unit ?? ''}
+              onChangeText={v => set('patientUnit', v)}
+              placeholder="e.g. 2 Demo Rifles"
+              autoCapitalize="words"
+              maxLength={80}
+              error={errors.patientUnit}
+            />
+          </View>
+          <View style={half}>
+            <DoctorPicker
+              userId={recordedBy}
+              value={form.treatingDoctor ?? null}
+              onChange={d => set('treatingDoctor', d)}
+            />
           </View>
         </View>
 
@@ -707,10 +748,14 @@ export function AssessmentScreen({
             <View style={[styles.actions, wide && styles.actionsWide]}>
               <View style={wide ? styles.actionMain : undefined}>
                 <PrimaryButton
-                  title="Save & Continue"
+                  title={editing ? 'Save changes' : 'Save & Continue'}
                   onPress={save}
                   loading={saving}
-                  accessibilityHint="Saves the assessment on this tablet and opens Interventions and Triage"
+                  accessibilityHint={
+                    editing
+                      ? 'Updates this record and returns to it'
+                      : 'Saves the assessment on this tablet and opens Interventions and Triage'
+                  }
                 />
               </View>
               <View style={wide ? styles.actionSide : undefined}>
@@ -762,6 +807,13 @@ const styles = StyleSheet.create({
   },
   bloodText: { ...typography.label, fontWeight: '800', color: colors.error },
 
+  details: {
+    padding: spacing.lg,
+    borderRadius: radius.lg + 4,
+    borderWidth: layout.borderWidth,
+    borderColor: colors.divider,
+    backgroundColor: colors.background,
+  },
   question: {
     gap: spacing.md,
     padding: spacing.lg,

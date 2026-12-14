@@ -3,7 +3,9 @@
  *
  * Opens after a wristband scan (signature verified), a manual ID search, or a
  * field registration. Shows who the casualty is — photo, name, rank, gender,
- * age, blood group, unit — and the two next steps:
+ * age, blood group, unit — and the two next steps. The unit (as on the
+ * wristband / registration) can be corrected and the treating doctor chosen
+ * here; both are saved with the evacuation that is started:
  *   Start Evacuation · Register New Patient
  * When this tablet has no details for the wristband / ID, it says so plainly
  * and makes Register New Patient the main action. Never invents details.
@@ -16,7 +18,6 @@ import React, { useEffect, useState } from 'react';
 import {
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -24,8 +25,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { APP_BRAND } from '../brand';
+import { KeyboardAwareScrollView } from '../components/KeyboardAwareScrollView';
 import {
   AppHeader,
+  DoctorPicker,
+  FormField,
   Icon,
   Notice,
   PrimaryButton,
@@ -37,6 +41,7 @@ import {
   SERVER_STATUS_LABEL,
   useServerStatus,
 } from '../services/connectivity/useServerStatus';
+import type { TreatingDoctor } from '../services/account/doctorList';
 import type { ManualIdentification } from '../services/identity/manualLookup';
 import type {
   BloodGroup,
@@ -83,8 +88,18 @@ export type Identification =
   | FieldRegistration
   | TransferIdentification;
 
+/** What the medic entered on this screen, kept when coming back to it. */
+export interface PatientDetails {
+  unit: string;
+  treatingDoctor: TreatingDoctor | null;
+}
+
 interface PatientIdentificationScreenProps {
   result: Identification;
+  /** Signed-in user: whose list of doctors to offer. */
+  userId: string;
+  /** Entered here before (coming Back from the assessment). */
+  details?: PatientDetails;
   onBack: () => void;
   /** Opens Register New Patient, carrying what was scanned / typed. */
   onRegisterNew: (link: FieldLink) => void;
@@ -348,6 +363,8 @@ function PatientCard({ view, wide }: { view: PatientView; wide: boolean }) {
 
 export function PatientIdentificationScreen({
   result,
+  userId,
+  details,
   onBack,
   onRegisterNew,
   onStartEvacuation,
@@ -379,6 +396,13 @@ export function PatientIdentificationScreen({
       : result.method === 'TRANSFER'
       ? fromTransfer(result.patient)
       : null;
+
+  const knownUnit = view?.unit ?? '';
+  const [unit, setUnit] = useState(details?.unit ?? knownUnit);
+  const [treatingDoctor, setTreatingDoctor] = useState<TreatingDoctor | null>(
+    details?.treatingDoctor ??
+      (result.method === 'FIELD' ? result.patient.treatingDoctor ?? null : null),
+  );
 
   // Carried into Register New Patient only when this wristband / ID has no
   // details here; registering from a found patient is a different casualty.
@@ -444,7 +468,43 @@ export function PatientIdentificationScreen({
       bloodGroup: view?.bloodGroup ?? 'UNKNOWN',
       rhFactor: view?.rhFactor ?? 'UNKNOWN',
       keys: historyKeys.filter((k): k is string => !!k),
+      unit: unit.trim(),
+      treatingDoctor,
     });
+
+  const detailsCard = (
+    <View style={styles.details}>
+      <Text style={styles.detailsTitle} accessibilityRole="header">
+        Confirm details
+      </Text>
+      <View style={[styles.actions, wide && styles.actionsWide]}>
+        <View style={wide ? styles.detailsCell : undefined}>
+          <FormField
+            label="Unit"
+            value={unit}
+            onChangeText={setUnit}
+            placeholder="e.g. 2 Demo Rifles"
+            autoCapitalize="words"
+            maxLength={80}
+            helper={
+              unit.trim() === knownUnit
+                ? 'Change it if it is wrong or missing. Saved with this evacuation.'
+                : `${scanned ? 'Wristband record' : 'On record'}: ${
+                    knownUnit || 'no unit'
+                  }. Your change is saved with this evacuation.`
+            }
+          />
+        </View>
+        <View style={wide ? styles.detailsCell : undefined}>
+          <DoctorPicker
+            userId={userId}
+            value={treatingDoctor}
+            onChange={setTreatingDoctor}
+          />
+        </View>
+      </View>
+    </View>
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -459,7 +519,11 @@ export function PatientIdentificationScreen({
           />
         }
       />
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+      <KeyboardAwareScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* What is known, and how */}
         <View style={styles.badges}>
           {scanned ? (
@@ -511,6 +575,7 @@ export function PatientIdentificationScreen({
         {view ? (
           <>
             <PatientCard view={view} wide={wide} />
+            {detailsCard}
             <View style={[styles.actions, wide && styles.actionsWide]}>
               <View style={wide ? styles.actionMain : undefined}>
                 <PrimaryButton
@@ -546,6 +611,7 @@ export function PatientIdentificationScreen({
                 ? 'The wristband signature is genuine, but this tablet has no identity record for it. Do not guess — register the casualty by hand so care can start now.'
                 : 'Register the casualty by hand so care can start now.'}
             </Text>
+            {detailsCard}
             <View style={[styles.actions, wide && styles.actionsWide]}>
               <View style={wide ? styles.actionMain : undefined}>
                 <PrimaryButton
@@ -642,7 +708,7 @@ export function PatientIdentificationScreen({
             ? 'A valid signature proves the registrar issued this wristband. Confirm that the casualty is the person wearing it.'
             : 'Confirm the casualty’s identity before recording care.'}
         </Text>
-      </ScrollView>
+      </KeyboardAwareScrollView>
     </SafeAreaView>
   );
 }
@@ -798,6 +864,25 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '700',
     color: colors.textPrimary,
+  },
+
+  /* Unit and treating doctor */
+  details: {
+    alignSelf: 'stretch',
+    gap: spacing.md,
+    padding: spacing.lg,
+    borderRadius: radius.lg + 4,
+    borderWidth: layout.borderWidth,
+    borderColor: colors.divider,
+    backgroundColor: colors.background,
+  },
+  detailsTitle: {
+    ...typography.heading,
+    color: colors.textPrimary,
+  },
+  detailsCell: {
+    flex: 1,
+    minWidth: 0,
   },
 
   /* Actions */

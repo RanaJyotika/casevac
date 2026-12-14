@@ -31,6 +31,8 @@ export interface Clinician {
   signInMode?: SignInMode;
   roleLabel?: string;
   unit?: string;
+  /** Entered by the medic under My Account; kept on this tablet. */
+  phone?: string;
   /** Dashboard Person.id of the signed-in medic (not set for demo/emergency). */
   personId?: string;
   /** Login station picked on the login screen: RAP or ADS. */

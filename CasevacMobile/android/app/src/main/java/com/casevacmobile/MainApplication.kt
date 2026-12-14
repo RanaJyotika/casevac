@@ -16,7 +16,7 @@ class MainApplication : Application(), ReactApplication {
       packageList =
         PackageList(this).packages.apply {
           // App-owned native modules (not autolinked):
-          add(CasevacTransferPackage()) // Bluetooth casualty handover + secure random
+          add(CasevacTransferPackage()) // Bluetooth handover, secure random, report printing
         },
     )
   }

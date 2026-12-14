@@ -6,17 +6,9 @@
  */
 import type { EvacuationStage, TriageCategory } from '../../types';
 import { MOI_GROUPS, mechanismGroup } from '../evacuation/assessment';
+import { COMPANIES, companyOf, type Company } from '../patients/coy';
 
-/** The six Coys (companies; client example names — confirm with client). */
-export const COMPANIES = [
-  'Alpha',
-  'Bravo',
-  'Charlie',
-  'Delta',
-  'Echo',
-  'Foxtrot',
-] as const;
-export type Company = (typeof COMPANIES)[number];
+export { COMPANIES, companyOf, type Company };
 
 export const TRIAGE_ORDER: readonly TriageCategory[] = [
   'RED',
@@ -45,8 +37,10 @@ export interface CasualtySummary {
   /** null for unidentified (temporary) casualties — never guessed. */
   name: string | null;
   temporary: boolean;
-  /** null when not recorded (evacuation records do not capture it yet). */
+  /** null when not recorded, or when the unit is not one of the COYs. */
   company: Company | null;
+  /** The casualty's unit as recorded; null / absent when not recorded. */
+  unit?: string | null;
   /** null until a triage category has been recorded. */
   triage: TriageCategory | null;
   stage: EvacuationStage;
@@ -273,6 +267,26 @@ export const RED_WAIT_LIMIT_MIN = 30;
 /** RED / YELLOW casualties not updated for this long are due reassessment. */
 export const REASSESS_AFTER_MIN = 30;
 
+/** The casualties behind each alert, so the alert and its list agree. */
+export const ALERT_FILTERS: Record<
+  Exclude<HomeAlertKind, 'unsynced'>,
+  (c: CasualtySummary, now: number) => boolean
+> = {
+  'red-wait': (c, now) =>
+    c.triage === 'RED' &&
+    c.stage === 'AWAITING_PICKUP' &&
+    c.injuredAt !== null &&
+    minutesSince(c.injuredAt, now) > RED_WAIT_LIMIT_MIN,
+  handover: c => c.stage === 'IN_TRANSFER',
+  reassess: (c, now) =>
+    (c.triage === 'RED' || c.triage === 'YELLOW') &&
+    (c.stage === 'AWAITING_PICKUP' || c.stage === 'IN_TRANSFER') &&
+    minutesSince(c.updatedAt, now) >= REASSESS_AFTER_MIN,
+};
+
+const minutesSince = (iso: string, now: number) =>
+  (now - new Date(iso).getTime()) / 60_000;
+
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
@@ -285,19 +299,11 @@ export function computeAlerts(
   now: number,
   unsyncedRecords: number,
 ): HomeAlert[] {
-  const minutesSince = (iso: string) =>
-    (now - new Date(iso).getTime()) / 60_000;
-  const open = (c: CasualtySummary) =>
-    c.stage === 'AWAITING_PICKUP' || c.stage === 'IN_TRANSFER';
-
   const alerts: HomeAlert[] = [];
 
   const waiting = casualties.filter(
     (c): c is CasualtySummary & { injuredAt: string } =>
-      c.triage === 'RED' &&
-      c.stage === 'AWAITING_PICKUP' &&
-      c.injuredAt !== null &&
-      minutesSince(c.injuredAt) > RED_WAIT_LIMIT_MIN,
+      ALERT_FILTERS['red-wait'](c, now),
   );
   if (waiting.length > 0) {
     const oldest = [...waiting].sort((a, b) =>
@@ -321,7 +327,9 @@ export function computeAlerts(
     });
   }
 
-  const inTransfer = casualties.filter(c => c.stage === 'IN_TRANSFER').length;
+  const inTransfer = casualties.filter(c =>
+    ALERT_FILTERS.handover(c, now),
+  ).length;
   if (inTransfer > 0) {
     alerts.push({
       id: 'handover',
@@ -350,11 +358,8 @@ export function computeAlerts(
     });
   }
 
-  const reassess = casualties.filter(
-    c =>
-      (c.triage === 'RED' || c.triage === 'YELLOW') &&
-      open(c) &&
-      minutesSince(c.updatedAt) >= REASSESS_AFTER_MIN,
+  const reassess = casualties.filter(c =>
+    ALERT_FILTERS.reassess(c, now),
   ).length;
   if (reassess > 0) {
     alerts.push({

@@ -2,10 +2,9 @@
  * Historical report (read only).
  *
  * Opens when a medic taps an entry under "Previous history" on Patient
- * Identification (screen 3). A previous record belongs to an evacuation that
- * is already closed — the casualty was handed over — so it can be read but
- * never changed here: no inputs, no save. New findings go in a new
- * assessment (Start Evacuation).
+ * Identification (screen 3). Nothing is changed here: no inputs, no save. New
+ * findings go in a new assessment (Start Evacuation); mistakes are corrected
+ * from the Casualty History screen by the medic who recorded them.
  *
  * Shows the full record when this tablet has it — the casualty assessment
  * (screens 4 + 5) or the interventions & triage (screens 6 + 7) — in the
@@ -14,7 +13,7 @@
  * values: anything not recorded reads "Not recorded".
  */
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { APP_BRAND } from '../brand';
 import {
@@ -23,7 +22,6 @@ import {
   Icon,
   Notice,
   PrimaryButton,
-  SecondaryButton,
   StatusBadge,
   TriagePill,
 } from '../components';
@@ -60,10 +58,13 @@ import {
   type HandoverRecord,
   type HandoverStore,
 } from '../services/evacuation/handover';
+import { doctorLabel } from '../services/account/doctorList';
+import type { RecordEdit } from '../services/evacuation/audit';
 import type { HistoryEntry } from '../services/patients/historyStore';
 import { BodyDiagram } from '../components/BodyDiagram';
 import { OfficerCard } from './HandoverScreen';
 import { colors, layout, radius, spacing, typography } from '../theme/tokens';
+import type { TriageCategory } from '../types';
 import { formatDateTime } from '../utils/format';
 
 interface HistoryReportScreenProps {
@@ -160,6 +161,13 @@ function Report({ a }: { a: InitialAssessment }) {
 
   return (
     <>
+      {a.patientUnit !== undefined ? (
+        <Row label="Unit" value={a.patientUnit || NOT_RECORDED} />
+      ) : null}
+      <Row
+        label="Treating doctor"
+        value={a.treatingDoctor ? doctorLabel(a.treatingDoctor) : NOT_RECORDED}
+      />
       <Row
         label="Conscious and able to provide details"
         value={a.conscious ? 'Yes' : 'No'}
@@ -270,7 +278,14 @@ const yesNo = (v: boolean | null) =>
   v === null ? NOT_RECORDED : v ? 'Yes' : 'No';
 const OXYGEN_LABEL = { YES: 'Yes', NO: 'No', NA: 'N/A' } as const;
 
-function InterventionsReport({ r }: { r: InterventionsRecord }) {
+function InterventionsReport({
+  r,
+  initialStatus,
+}: {
+  r: InterventionsRecord;
+  /** Status in the assessment as it now is (it may have been corrected). */
+  initialStatus: TriageCategory | null;
+}) {
   const i = r.interventions;
   const t = r.triage;
   return (
@@ -328,10 +343,10 @@ function InterventionsReport({ r }: { r: InterventionsRecord }) {
           label={`Triage priority ${TRIAGE_PRIORITY[t.category]}`}
           value={<TriagePill category={t.category} />}
         />
-        {t.initialStatus && t.initialStatus !== t.category ? (
+        {initialStatus && initialStatus !== t.category ? (
           <Row
             label="Status in the assessment"
-            value={<TriagePill category={t.initialStatus} />}
+            value={<TriagePill category={initialStatus} />}
           />
         ) : null}
         <View style={styles.diagram}>
@@ -459,12 +474,10 @@ function HandoverReport({ h }: { h: HandoverRecord }) {
 
 function PartHeading({
   title,
-  recordedAt,
-  recordedBy,
+  record,
 }: {
   title: string;
-  recordedAt: string;
-  recordedBy: string;
+  record: { recordedAt: string; recordedBy: string } & RecordEdit;
 }) {
   return (
     <View style={styles.part}>
@@ -472,7 +485,12 @@ function PartHeading({
         {title}
       </Text>
       <Text style={styles.metaText}>
-        Recorded {formatDateTime(recordedAt)} by {recordedBy}
+        Recorded {formatDateTime(record.recordedAt)} by {record.recordedBy}
+        {record.editedAt
+          ? ` · corrected ${formatDateTime(record.editedAt)} by ${
+              record.editedBy
+            }`
+          : ''}
       </Text>
     </View>
   );
@@ -534,6 +552,14 @@ export function HistoryReportScreen({
     };
   }, [entry.id, store, interventionsStore, handoverStore, evacuationStore]);
 
+  /** Only a completed evacuation that was not deleted can be handed on. */
+  const handOverId =
+    loaded?.evacuation &&
+    loaded.assessment &&
+    !loaded.assessment.enteredInError
+      ? loaded.assessment.id
+      : null;
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <AppHeader
@@ -566,8 +592,9 @@ export function HistoryReportScreen({
               Historical report — read only
             </Text>
             <Text style={styles.bannerText}>
-              This record is from a previous evacuation and cannot be changed.
-              Record new findings with Start Evacuation.
+              Nothing can be changed on this page. Record new findings with
+              Start Evacuation; mistakes can be corrected from the casualty’s
+              history by the medic who recorded them.
             </Text>
           </View>
         </View>
@@ -583,6 +610,16 @@ export function HistoryReportScreen({
           ) : null}
         </View>
 
+        {loaded?.assessment?.enteredInError ? (
+          <Notice
+            tone="error"
+            title="DELETED — ENTERED IN ERROR"
+            message={`Reason: ${
+              loaded.assessment.enteredInError.reason
+            }. Do not use this record for care.`}
+          />
+        ) : null}
+
         {loaded === undefined ? (
           <Text style={styles.metaText}>Loading…</Text>
         ) : loaded ? (
@@ -591,8 +628,7 @@ export function HistoryReportScreen({
               <>
                 <PartHeading
                   title="Casualty Assessment"
-                  recordedAt={loaded.assessment.recordedAt}
-                  recordedBy={loaded.assessment.recordedBy}
+                  record={loaded.assessment}
                 />
                 <Report a={loaded.assessment} />
               </>
@@ -601,10 +637,16 @@ export function HistoryReportScreen({
               <>
                 <PartHeading
                   title="Interventions & Triage"
-                  recordedAt={loaded.interventions.recordedAt}
-                  recordedBy={loaded.interventions.recordedBy}
+                  record={loaded.interventions}
                 />
-                <InterventionsReport r={loaded.interventions} />
+                <InterventionsReport
+                  r={loaded.interventions}
+                  initialStatus={
+                    loaded.assessment
+                      ? loaded.assessment.incident.status
+                      : loaded.interventions.triage.initialStatus
+                  }
+                />
               </>
             ) : loaded.assessment ? (
               <Notice
@@ -617,8 +659,7 @@ export function HistoryReportScreen({
               <>
                 <PartHeading
                   title="Handover"
-                  recordedAt={loaded.handover.recordedAt}
-                  recordedBy={loaded.handover.recordedBy}
+                  record={loaded.handover}
                 />
                 <HandoverReport h={loaded.handover} />
               </>
@@ -633,8 +674,7 @@ export function HistoryReportScreen({
               <>
                 <PartHeading
                   title="Evacuation"
-                  recordedAt={loaded.evacuation.recordedAt}
-                  recordedBy={loaded.evacuation.recordedBy}
+                  record={loaded.evacuation}
                 />
                 <EvacuationReport e={loaded.evacuation} />
               </>
@@ -663,14 +703,28 @@ export function HistoryReportScreen({
           </>
         )}
 
-        {loaded?.evacuation && loaded.assessment && onHandOver ? (
-          <PrimaryButton
-            title="Hand over to next team"
-            onPress={() => onHandOver(loaded.assessment!.id)}
-            accessibilityHint="Send this record to the next team's tablet by QR or Bluetooth"
-          />
-        ) : null}
-        <SecondaryButton title="Back to patient" onPress={onBack} />
+        <View style={styles.actions}>
+          {handOverId && onHandOver ? (
+            <PrimaryButton
+              title="Hand over to next team"
+              onPress={() => onHandOver(handOverId)}
+              accessibilityHint="Send this record to the next team's tablet by QR or Bluetooth"
+              style={styles.actionButton}
+            />
+          ) : null}
+          <Pressable
+            onPress={onBack}
+            accessibilityRole="button"
+            accessibilityLabel="Back to patient"
+            style={({ pressed }) => [
+              styles.back,
+              handOverId && onHandOver ? styles.actionButton : null,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.backText}>Back to patient</Text>
+          </Pressable>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -683,6 +737,25 @@ const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: '#F3F5F8' },
   content: { padding: spacing.lg, gap: spacing.lg },
   flex: { flex: 1, minWidth: 0 },
+  pressed: { opacity: 0.6 },
+  /** Side by side; wraps only when the screen is too narrow. */
+  actions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: spacing.md,
+  },
+  actionButton: { flexGrow: 1, flexShrink: 1, flexBasis: 240 },
+  back: {
+    minWidth: 180,
+    minHeight: layout.buttonHeight,
+    paddingHorizontal: spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    backgroundColor: '#0F1E3D', // the patient panel's navy
+  },
+  backText: { ...typography.button, color: '#FFFFFF' },
   muted: { color: colors.textSecondary, fontWeight: '400' },
 
   banner: {

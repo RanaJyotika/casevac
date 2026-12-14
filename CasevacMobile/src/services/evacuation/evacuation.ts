@@ -27,6 +27,7 @@ import {
 } from '../patients/historyStore';
 import type { LoginStation } from '../auth/station';
 import { combine, type KeyValueStorage } from './assessment';
+import { readEdit, stampEdit, type RecordEdit } from './audit';
 import type { YesNo } from './interventions';
 
 /* --------------------------------- Model --------------------------------- */
@@ -189,7 +190,7 @@ export interface EvacuationForm {
   mode: EvacuationMode | null;
 }
 
-export interface EvacuationRecord {
+export interface EvacuationRecord extends RecordEdit {
   id: string;
   assessmentId: string;
   handoverId: string | null;
@@ -358,6 +359,7 @@ export function normaliseEvacuation(raw: unknown): EvacuationRecord | null {
     patientLabel: str(r.patientLabel),
     recordedAt: str(r.recordedAt),
     recordedBy: str(r.recordedBy),
+    ...readEdit(r),
     procedure,
     hospital:
       asksHospital(procedure) && HOSPITAL_VALUES.has(r.hospital)
@@ -468,13 +470,14 @@ export class EvacuationStore {
   async update(
     id: string,
     data: Extract<EvacuationValidation, { ok: true }>['value'],
+    editedBy?: string,
   ): Promise<EvacuationRecord> {
     const all = await this.list();
     const i = all.findIndex(r => r.id === id);
     if (i < 0) {
       throw new Error(`Evacuation ${id} is not saved on this tablet`);
     }
-    const record: EvacuationRecord = { ...all[i], ...data };
+    const record = stampEdit(all[i], { ...all[i], ...data }, editedBy);
     all[i] = record;
     await this.storage.setItem(STORAGE_KEY, JSON.stringify(all));
     return record;

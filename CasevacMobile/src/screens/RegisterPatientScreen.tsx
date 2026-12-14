@@ -14,6 +14,7 @@ import { KeyboardAwareScrollView } from '../components/KeyboardAwareScrollView';
 import { APP_BRAND } from '../brand';
 import {
   AppHeader,
+  DoctorPicker,
   FormField,
   Notice,
   PillToggle,
@@ -52,6 +53,7 @@ const EMPTY: FieldPatientInput = {
   bloodGroup: 'UNKNOWN',
   rhFactor: 'UNKNOWN',
   unit: '',
+  treatingDoctor: null,
 };
 
 function Choice({
@@ -193,6 +195,13 @@ export function RegisterPatientScreen({
                 autoCapitalize="words"
                 maxLength={80}
                 error={errors.unit}
+              />
+            </View>
+            <View style={wide ? styles.cellWide : undefined}>
+              <DoctorPicker
+                userId={registeredBy}
+                value={input.treatingDoctor ?? null}
+                onChange={d => set('treatingDoctor', d)}
               />
             </View>
           </View>

@@ -13,6 +13,7 @@
  */
 import directoryJson from '../../provisioning/demo-identity-directory.json';
 import trustedKeysJson from '../../provisioning/trusted-issuer-keys.json';
+import { currentUnitName } from '../patients/coy';
 import { decodeBase64Url } from '../qr/base64url';
 import type {
   BloodGroup,
@@ -154,7 +155,7 @@ export function parseDirectory(json: unknown): ParsedDirectory {
       displayId,
       fullName,
       rank: str(p.rank) ?? '',
-      unit: str(p.unit) ?? '',
+      unit: currentUnitName(str(p.unit) ?? ''),
       bloodGroup: BLOOD.includes(blood) ? blood : 'UNKNOWN',
       rhFactor: RH.includes(rh) ? rh : 'UNKNOWN',
       sex: SEX.includes(sex) ? sex : 'NOT_RECORDED',

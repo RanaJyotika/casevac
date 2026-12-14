@@ -8,7 +8,7 @@
  *     transfer to the next team, with when and by whom each was saved.
  *   - every evacuation of this casualty on this tablet (history entries).
  *
- * Read only and never invented: a stage that was not saved is "pending", a
+ * Never invented: a stage that was not saved is "pending", a
  * value not recorded stays null.
  */
 import {
@@ -52,6 +52,8 @@ import {
   type PatientHistoryStore,
 } from './historyStore';
 import type { EvacuationStage, TriageCategory } from '../../types';
+import { doctorLabel } from '../account/doctorList';
+import type { EnteredInError, RecordEdit } from '../evacuation/audit';
 
 export type JourneyStepKey =
   | 'ASSESSMENT'
@@ -69,6 +71,8 @@ export interface JourneyStep {
   at: string | null;
   /** User ID of the medic who saved it; null while pending. */
   by: string | null;
+  /** Who last corrected the step, and when; null when never corrected. */
+  edited: { at: string; by: string } | null;
   /** One line of what was recorded, e.g. "Gunshot · 2 injuries". */
   detail: string | null;
   /** Triage recorded at this step, when there is one. */
@@ -99,6 +103,12 @@ export interface CasualtyHistory {
     triage: TriageCategory | null;
     /** Mechanisms of injury recorded in the assessment. */
     mechanisms: string[];
+    /** "Maj Meera Iyer (DOC-00001)"; null when none was selected. */
+    treatingDoctor: string | null;
+    /** Set when this evacuation was marked entered in error ("deleted"). */
+    enteredInError: EnteredInError | null;
+    /** When this evacuation arrived from another tablet; null if made here. */
+    arrivedAt: string | null;
   } | null;
   /** Every evacuation of this casualty on this tablet, newest first. */
   evacuations: HistoryEntry[];
@@ -150,6 +160,9 @@ export function stageOf(parts: {
     : 'AWAITING_PICKUP';
 }
 
+const editOf = (r: RecordEdit | null): JourneyStep['edited'] =>
+  r?.editedAt && r.editedBy ? { at: r.editedAt, by: r.editedBy } : null;
+
 /**
  * One evacuation, stage by stage. Pure: the screen and the tests both use it.
  * The transfer step appears only once the evacuation is complete (it is
@@ -172,6 +185,7 @@ export function buildJourney(parts: {
       done: true,
       at: a.recordedAt,
       by: a.recordedBy,
+      edited: editOf(a),
       detail: join([
         a.incident.mechanisms.length ? a.incident.mechanisms.join(', ') : null,
         a.incident.injuryCount !== null &&
@@ -186,6 +200,7 @@ export function buildJourney(parts: {
       done: !!r,
       at: r?.recordedAt ?? null,
       by: r?.recordedBy ?? null,
+      edited: editOf(r),
       detail: r
         ? join([
             r.interventions.bleedingMethods.length
@@ -209,6 +224,7 @@ export function buildJourney(parts: {
       done: !!h,
       at: h?.recordedAt ?? null,
       by: h?.recordedBy ?? null,
+      edited: editOf(h),
       detail: h
         ? join([
             `${h.place} — ${PLACE_MEANING[h.place]}`,
@@ -223,6 +239,7 @@ export function buildJourney(parts: {
       done: !!e,
       at: e?.recordedAt ?? null,
       by: e?.recordedBy ?? null,
+      edited: editOf(e),
       detail: e
         ? [
             e.procedure ? PROCEDURE_LABEL[e.procedure] : '',
@@ -242,6 +259,7 @@ export function buildJourney(parts: {
       done: !!t,
       at: t?.sentAt ?? null,
       by: null,
+      edited: null,
       detail: t
         ? join([
             t.channel === 'BLUETOOTH' ? 'Bluetooth' : 'QR',
@@ -268,7 +286,7 @@ export interface CasualtyHistorySources {
   transfers?: TransferLog;
   history?: PatientHistoryStore;
   directory?: IdentityDirectory;
-  fieldRegistry?: FieldRegistry;
+  fieldRegistry?: Pick<FieldRegistry, 'find'>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -355,7 +373,9 @@ export async function loadCasualtyHistory(
 
   let current: CasualtyHistory['current'] = null;
   if (assessment) {
-    const [interventions, handover, evacuation, transfer] = await Promise.all([
+    const transfers = sources.transfers ?? getTransferLog();
+    const [interventions, handover, evacuation, transfer, received] =
+      await Promise.all([
       (sources.interventions ?? getInterventionsStore()).findByAssessment(
         assessment.id,
       ),
@@ -363,7 +383,8 @@ export async function loadCasualtyHistory(
       (sources.evacuations ?? getEvacuationStore()).findByAssessment(
         assessment.id,
       ),
-      (sources.transfers ?? getTransferLog()).latestFor(assessment.id),
+      transfers.latestFor(assessment.id),
+      transfers.received(),
     ]);
     current = {
       assessmentId: assessment.id,
@@ -381,6 +402,16 @@ export async function loadCasualtyHistory(
         assessment.incident.status ??
         null,
       mechanisms: assessment.incident.mechanisms,
+      treatingDoctor: assessment.treatingDoctor
+        ? doctorLabel(assessment.treatingDoctor)
+        : null,
+      enteredInError: assessment.enteredInError ?? null,
+      arrivedAt:
+        received
+          .filter(r => r.assessmentId === assessment.id)
+          .map(r => r.receivedAt)
+          .sort()
+          .pop() ?? null,
     };
   }
 
@@ -396,5 +427,13 @@ export async function loadCasualtyHistory(
     (sources.history ?? getPatientHistoryStore()).listFor(keys),
   ]);
 
-  return { identity, current, evacuations };
+  return {
+    // The unit as recorded for this evacuation wins over the directory's.
+    identity:
+      assessment?.patientUnit === undefined
+        ? identity
+        : { ...identity, unit: assessment.patientUnit || null },
+    current,
+    evacuations,
+  };
 }

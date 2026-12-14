@@ -10,6 +10,7 @@ import { useLiveDashboard } from '../src/services/dashboard/useLiveDashboard';
 
 const dataWith = (queued: number): DashboardData => ({
   casualties: [],
+  deleted: [],
   source: 'LOCAL',
   loadedAt: new Date().toISOString(),
   sync: { lastSyncedAt: null, queued },

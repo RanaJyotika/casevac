@@ -7,7 +7,14 @@
  * - no decoration that carries no information; no animation
  */
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {
   STAGE_LABEL,
   type CasualtySummary,
@@ -394,10 +401,13 @@ const STAGE_ICON: Record<EvacuationStage, IconName> = {
 export function EvacuationRows({
   rows,
   onContinue,
+  onOpen,
   emptyText,
 }: {
   rows: CasualtySummary[];
   onContinue: (row: CasualtySummary) => void;
+  /** Tapping the row itself opens the casualty's history. */
+  onOpen?: (row: CasualtySummary) => void;
   emptyText: string;
 }) {
   if (rows.length === 0) {
@@ -406,42 +416,62 @@ export function EvacuationRows({
   return (
     <View>
       {rows.map((r, i) => (
-        <View key={r.casualtyId} style={[styles.row, i > 0 && styles.rowLine]}>
-          <Text style={[styles.cell, styles.idCell]} numberOfLines={1}>
-            {r.casualtyId}
-          </Text>
-          <Text
-            style={[styles.cell, styles.nameCell, !r.name && styles.unknown]}
-            numberOfLines={1}
+        <View
+          key={r.assessmentId ?? r.casualtyId}
+          style={[styles.row, i > 0 && styles.rowLine]}
+        >
+          <Pressable
+            onPress={onOpen ? () => onOpen(r) : undefined}
+            disabled={!onOpen}
+            accessibilityRole={onOpen ? 'button' : undefined}
+            accessibilityLabel={`${r.casualtyId}, ${r.name ?? 'unidentified'}, ${
+              r.triage ? `triage ${r.triage}` : 'not triaged'
+            }, ${STAGE_LABEL[r.stage]}, updated ${formatTime(r.updatedAt)}`}
+            accessibilityHint={
+              onOpen ? "Opens this casualty's history" : undefined
+            }
+            style={({ pressed }) => [
+              styles.row,
+              styles.flex,
+              pressed && styles.recordPressed,
+            ]}
           >
-            {r.name ?? 'Unidentified'}
-          </Text>
-          <View style={styles.triageCell}>
-            {r.triage ? (
-              <TriagePill category={r.triage} />
-            ) : (
-              <Text
-                style={[styles.cellPlain, styles.unknown]}
-                numberOfLines={1}
-              >
-                Not triaged
-              </Text>
-            )}
-          </View>
-          <View style={styles.stageCell}>
-            <Icon
-              name={STAGE_ICON[r.stage]}
-              size={18}
-              color={colors.textSecondary}
-            />
-            <Text style={styles.stageText} numberOfLines={1}>
-              {STAGE_LABEL[r.stage]}
+            <Text style={[styles.cell, styles.idCell]} numberOfLines={1}>
+              {r.casualtyId}
             </Text>
-          </View>
-          <View style={styles.updatedCell}>
-            <Text style={styles.updatedLabel}>Updated</Text>
-            <Text style={styles.updatedTime}>{formatTime(r.updatedAt)}</Text>
-          </View>
+            <Text
+              style={[styles.cell, styles.nameCell, !r.name && styles.unknown]}
+              numberOfLines={1}
+            >
+              {r.name ?? 'Unidentified'}
+            </Text>
+            <View style={styles.triageCell}>
+              {r.triage ? (
+                <TriagePill category={r.triage} />
+              ) : (
+                <Text
+                  style={[styles.cellPlain, styles.unknown]}
+                  numberOfLines={1}
+                >
+                  Not triaged
+                </Text>
+              )}
+            </View>
+            <View style={styles.stageCell}>
+              <Icon
+                name={STAGE_ICON[r.stage]}
+                size={18}
+                color={colors.textSecondary}
+              />
+              <Text style={styles.stageText} numberOfLines={1}>
+                {STAGE_LABEL[r.stage]}
+              </Text>
+            </View>
+            <View style={styles.updatedCell}>
+              <Text style={styles.updatedLabel}>Updated</Text>
+              <Text style={styles.updatedTime}>{formatTime(r.updatedAt)}</Text>
+            </View>
+          </Pressable>
           <Pressable
             onPress={() => onContinue(r)}
             accessibilityRole="button"
@@ -497,6 +527,9 @@ function RecordRow({
   );
 }
 
+/** The COY when the unit is one, else the unit as recorded. */
+const placeOf = (r: CasualtySummary) => r.company ?? r.unit ?? null;
+
 export function RecentRecordRows({
   rows,
   now,
@@ -517,14 +550,14 @@ export function RecentRecordRows({
   }
   const label = (r: CasualtySummary) =>
     `${r.casualtyId}, ${r.name ?? 'unidentified'}, ${
-      r.company ?? 'Coy not recorded'
+      placeOf(r) ?? 'COY not recorded'
     }, ${formatDayTime(r.updatedAt, now)}, ${STATUS[r.stage].label}`;
   if (compact) {
     return (
       <View>
         {rows.map((r, i) => (
           <RecordRow
-            key={r.casualtyId}
+            key={r.assessmentId ?? r.casualtyId}
             row={r}
             label={label(r)}
             onOpen={onOpen}
@@ -539,7 +572,7 @@ export function RecentRecordRows({
                 </Text>
               </Text>
               <Text style={styles.compactMeta} numberOfLines={1}>
-                {r.company ?? '—'} · {formatDayTime(r.updatedAt, now)}
+                {placeOf(r) ?? '—'} · {formatDayTime(r.updatedAt, now)}
               </Text>
             </View>
             <View style={styles.compactStatus}>
@@ -555,13 +588,15 @@ export function RecentRecordRows({
       <View style={[styles.row, styles.headRow]}>
         <Text style={[styles.th, styles.idHead]}>Casualty ID</Text>
         <Text style={[styles.th, styles.nameCell]}>Patient</Text>
-        <Text style={[styles.th, styles.unitCell]}>Coy</Text>
+        <Text style={[styles.th, styles.unitCell]}>COY / Unit</Text>
         <Text style={[styles.th, styles.dateCell]}>Date & Time</Text>
         <Text style={[styles.th, styles.statusCell]}>Status</Text>
+        {/* Keeps the headings over their columns: rows end in an arrow. */}
+        {onOpen ? <View style={styles.arrowSpace} /> : null}
       </View>
       {rows.map(r => (
         <RecordRow
-          key={r.casualtyId}
+          key={r.assessmentId ?? r.casualtyId}
           row={r}
           label={label(r)}
           onOpen={onOpen}
@@ -577,7 +612,7 @@ export function RecentRecordRows({
             {r.name ?? 'Unidentified'}
           </Text>
           <Text style={[styles.cellPlain, styles.unitCell]} numberOfLines={1}>
-            {r.company ?? '—'}
+            {placeOf(r) ?? '—'}
           </Text>
           <Text style={[styles.cellPlain, styles.dateCell]} numberOfLines={1}>
             {formatDayTime(r.updatedAt, now)}
@@ -618,9 +653,12 @@ const ALERT_TONE = {
 export function AlertCards({
   alerts,
   onAction,
+  syncing = false,
 }: {
   alerts: HomeAlert[];
   onAction: (alert: HomeAlert) => void;
+  /** "Sync now" was tapped and is still working: say so, refuse more taps. */
+  syncing?: boolean;
 }) {
   if (alerts.length === 0) {
     return <Text style={styles.empty}>No pending handovers or alerts.</Text>;
@@ -629,6 +667,9 @@ export function AlertCards({
     <View style={styles.alerts}>
       {alerts.map(a => {
         const tone = ALERT_TONE[a.tone];
+        const busy = syncing && a.id === 'unsynced';
+        const detail = busy ? 'Connecting to the base server…' : a.detail;
+        const action = busy ? 'Syncing…' : a.action;
         return (
           <View
             key={a.id}
@@ -644,30 +685,38 @@ export function AlertCards({
               style={styles.flex}
               accessible
               accessibilityRole={a.tone === 'critical' ? 'alert' : 'text'}
-              accessibilityLabel={`${a.title}. ${a.detail}`}
+              accessibilityLabel={`${a.title}. ${detail}`}
+              accessibilityLiveRegion={
+                a.id === 'unsynced' ? 'polite' : 'none'
+              }
             >
               <Text style={styles.alertTitle} numberOfLines={1}>
                 {a.title}
               </Text>
               <Text style={styles.alertDetail} numberOfLines={2}>
-                {a.detail}
+                {detail}
               </Text>
             </View>
             <Pressable
               onPress={() => onAction(a)}
+              disabled={busy}
               accessibilityRole="button"
-              accessibilityLabel={`${a.title}: ${a.action}`}
+              accessibilityLabel={`${a.title}: ${action}`}
+              accessibilityState={{ disabled: busy, busy }}
               style={({ pressed }) => [
                 styles.alertButton,
                 { borderColor: tone.button },
                 pressed && styles.alertButtonPressed,
               ]}
             >
+              {busy ? (
+                <ActivityIndicator size="small" color={tone.button} />
+              ) : null}
               <Text
                 style={[styles.alertButtonText, { color: tone.button }]}
                 numberOfLines={1}
               >
-                {a.action}
+                {action}
               </Text>
             </Pressable>
           </View>
@@ -917,6 +966,7 @@ const styles = StyleSheet.create({
     borderTopColor: colors.divider,
   },
   headRow: { minHeight: 32 },
+  arrowSpace: { width: 20 },
   compactRow: {
     minHeight: 58,
     flexDirection: 'row',
@@ -1004,6 +1054,8 @@ const styles = StyleSheet.create({
   alertButton: {
     minHeight: 44,
     minWidth: 104,
+    flexDirection: 'row',
+    gap: spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.md,

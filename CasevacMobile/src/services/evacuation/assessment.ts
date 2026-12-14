@@ -10,9 +10,20 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { TriageCategory } from '../../types';
 import {
+  readTreatingDoctor,
+  type TreatingDoctor,
+} from '../account/doctorList';
+import {
   getPatientHistoryStore,
   type PatientHistoryStore,
 } from '../patients/historyStore';
+import {
+  readEdit,
+  readEnteredInError,
+  stampEdit,
+  type EnteredInError,
+  type RecordEdit,
+} from './audit';
 
 /* --------------------------------- Model --------------------------------- */
 
@@ -170,6 +181,12 @@ export const formTempUnit = (form: AssessmentForm): TempUnit =>
 
 /** What the screen edits — text as typed, converted on save. */
 export interface AssessmentForm {
+  /**
+   * The casualty's unit: starts as the wristband / registration says and can
+   * be corrected. Undefined in drafts and records from earlier builds.
+   */
+  patientUnit?: string;
+  treatingDoctor?: TreatingDoctor | null;
   conscious: 'YES' | 'NO' | null;
   /** YYYY-MM-DD */
   occurredDate: string | null;
@@ -235,13 +252,23 @@ export const EMPTY_ASSESSMENT: AssessmentForm = {
 };
 
 /** Saved record. */
-export interface InitialAssessment {
+export interface InitialAssessment extends RecordEdit {
   id: string;
   /** Keys the patient is known by (UUID, PAT-…, TEMP-…). */
   patientKeys: string[];
   patientLabel: string;
   recordedAt: string;
   recordedBy: string;
+  /**
+   * The casualty's unit for this evacuation, as confirmed or corrected by the
+   * medic ('' = left blank). Absent on records from earlier builds: the unit
+   * then comes from the directory or registration.
+   */
+  patientUnit?: string;
+  /** Absent when no doctor was selected. */
+  treatingDoctor?: TreatingDoctor;
+  /** Set when the whole evacuation was marked entered in error ("deleted"). */
+  enteredInError?: EnteredInError;
   conscious: boolean;
   incident: {
     /** ISO-8601, from the date and time of injury; null if not given. */
@@ -363,7 +390,13 @@ export type AssessmentValidation =
       ok: true;
       value: Omit<
         InitialAssessment,
-        'id' | 'patientKeys' | 'patientLabel' | 'recordedAt' | 'recordedBy'
+        | 'id'
+        | 'patientKeys'
+        | 'patientLabel'
+        | 'recordedAt'
+        | 'recordedBy'
+        | 'enteredInError'
+        | keyof RecordEdit
       >;
     }
   | { ok: false; errors: AssessmentErrors };
@@ -387,6 +420,10 @@ export function validateAssessment(
 
   if (form.mechanisms.includes(MOI_OTHER) && !form.mechanismOther.trim()) {
     errors.mechanismOther = 'Describe the mechanism of injury.';
+  }
+  const patientUnit = form.patientUnit?.trim();
+  if (patientUnit && patientUnit.length > 80) {
+    errors.patientUnit = 'Unit is too long (80 characters max).';
   }
   const injuryCount = number(errors, 'injuryCount', form.injuryCount, {
     min: 0,
@@ -432,6 +469,8 @@ export function validateAssessment(
   return {
     ok: true,
     value: {
+      patientUnit,
+      treatingDoctor: form.treatingDoctor ?? undefined,
       conscious: form.conscious === 'YES',
       incident: {
         occurredAt: occurred ? occurred.toISOString() : null,
@@ -594,6 +633,8 @@ export function normaliseAssessment(raw: unknown): InitialAssessment | null {
     vitals.systemicExam === 'NOT_RECORDABLE'
       ? (vitals.systemicExam as SystemicExam)
       : null;
+  const treatingDoctor = readTreatingDoctor(r.treatingDoctor);
+  const enteredInError = readEnteredInError(r.enteredInError);
   return {
     id: r.id,
     patientKeys: Array.isArray(r.patientKeys)
@@ -602,6 +643,14 @@ export function normaliseAssessment(raw: unknown): InitialAssessment | null {
     patientLabel: str(r.patientLabel),
     recordedAt: str(r.recordedAt),
     recordedBy: str(r.recordedBy),
+    // Only when present: an untouched older record keeps its exact content,
+    // so sync does not see it as edited and send it again.
+    ...(typeof r.patientUnit === 'string'
+      ? { patientUnit: r.patientUnit }
+      : {}),
+    ...(treatingDoctor ? { treatingDoctor } : {}),
+    ...(enteredInError ? { enteredInError } : {}),
+    ...readEdit(r),
     conscious: r.conscious === true,
     incident: {
       occurredAt: strOrNull(incident.occurredAt),
@@ -709,13 +758,35 @@ export class AssessmentStore {
   async update(
     id: string,
     data: Extract<AssessmentValidation, { ok: true }>['value'],
+    editedBy?: string,
+  ): Promise<InitialAssessment> {
+    return this.change(id, old => ({ ...old, ...data }), editedBy);
+  }
+
+  /** Marks the evacuation entered in error, or (null) restores it. */
+  async setEnteredInError(
+    id: string,
+    mark: EnteredInError | null,
+    editedBy: string,
+  ): Promise<InitialAssessment> {
+    return this.change(
+      id,
+      old => ({ ...old, enteredInError: mark ?? undefined }),
+      editedBy,
+    );
+  }
+
+  private async change(
+    id: string,
+    edit: (old: InitialAssessment) => InitialAssessment,
+    editedBy?: string,
   ): Promise<InitialAssessment> {
     const all = await this.list();
     const i = all.findIndex(a => a.id === id);
     if (i < 0) {
       throw new Error(`Assessment ${id} is not saved on this tablet`);
     }
-    const record: InitialAssessment = { ...all[i], ...data };
+    const record = stampEdit(all[i], edit(all[i]), editedBy);
     all[i] = record;
     await this.storage.setItem(STORAGE_KEY, JSON.stringify(all));
     return record;

@@ -25,6 +25,7 @@ export {
   STATUS_PALETTE,
   type EvacuationBadgeKind,
 } from './evacuationBadges';
+export { DoctorPicker } from './DoctorPicker';
 export { FormField } from './FormField';
 export { ListRow } from './ListRow';
 export { Notice } from './Notice';

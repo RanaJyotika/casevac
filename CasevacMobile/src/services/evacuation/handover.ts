@@ -18,6 +18,7 @@ import {
   type PatientHistoryStore,
 } from '../patients/historyStore';
 import { combine, type KeyValueStorage } from './assessment';
+import { readEdit, stampEdit, type RecordEdit } from './audit';
 
 /* --------------------------------- Model --------------------------------- */
 
@@ -147,7 +148,7 @@ export interface HandoverForm {
   nextActionOther: string;
 }
 
-export interface HandoverRecord {
+export interface HandoverRecord extends RecordEdit {
   id: string;
   assessmentId: string;
   interventionsId: string | null;
@@ -313,6 +314,7 @@ export function normaliseHandover(raw: unknown): HandoverRecord | null {
     patientLabel: str(r.patientLabel),
     recordedAt: str(r.recordedAt),
     recordedBy: str(r.recordedBy),
+    ...readEdit(r),
     place: r.place as Place,
     initiatedAt: str(r.initiatedAt),
     officer: {
@@ -441,13 +443,14 @@ export class HandoverStore {
   async update(
     id: string,
     data: Extract<HandoverValidation, { ok: true }>['value'],
+    editedBy?: string,
   ): Promise<HandoverRecord> {
     const all = await this.list();
     const i = all.findIndex(r => r.id === id);
     if (i < 0) {
       throw new Error(`Handover ${id} is not saved on this tablet`);
     }
-    const record: HandoverRecord = { ...all[i], ...data };
+    const record = stampEdit(all[i], { ...all[i], ...data }, editedBy);
     all[i] = record;
     await this.storage.setItem(STORAGE_KEY, JSON.stringify(all));
     return record;

@@ -2,14 +2,16 @@
  * M19 — Evacuation Completed (client screen 10).
  *
  * Opens after Save on Prepare Evacuation (9). Confirms the record is
- * complete and handed over (read only), shows whether it has reached the next
+ * complete and handed over, shows whether it has reached the next
  * team's tablet yet, and offers:
  *   Hand over to next team (QR / Bluetooth) · Summary of total evacuation ·
  *   Track case · Generate report · Record next casualty
  * Delivery is shown only as confirmed by the receiving tablet's receipt —
  * never "sent" as "received".
+ * Generate report opens Android's print screen with the full evacuation, to
+ * print or save as a PDF (services/report).
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   ScrollView,
@@ -43,6 +45,12 @@ import {
   type PatientHistoryStore,
 } from '../services/patients/historyStore';
 import {
+  buildReportHtml,
+  loadReportData,
+  reportName,
+} from '../services/report/evacuationReport';
+import { printReport } from '../services/report/printReport';
+import {
   getTransferLog,
   type SentTransfer,
   type TransferLog,
@@ -54,8 +62,12 @@ import type { AssessmentPatient } from './AssessmentScreen';
 interface EvacuationCompletedScreenProps {
   patient: AssessmentPatient;
   assessmentId: string;
+  /** The signed-in medic, named on the report. */
+  medic: string;
   onHandOver: () => void;
   onSummary: (entry: HistoryEntry) => void;
+  /** The casualty's history: every step so far and its delivery. */
+  onTrackCase: () => void;
   onNextCasualty: () => void;
   onHome: () => void;
   /** Injected in tests. */
@@ -64,17 +76,13 @@ interface EvacuationCompletedScreenProps {
   log?: TransferLog;
 }
 
-const comingNext = (title: string, what: string) =>
-  Alert.alert(
-    `${title} — coming next`,
-    `${what} is built in the next phase. No data has been changed.`,
-  );
-
 export function EvacuationCompletedScreen({
   patient,
   assessmentId,
+  medic,
   onHandOver,
   onSummary,
+  onTrackCase,
   onNextCasualty,
   onHome,
   evacuationStore,
@@ -89,6 +97,38 @@ export function EvacuationCompletedScreen({
     undefined,
   );
   const [entry, setEntry] = useState<HistoryEntry | null>(null);
+  /** A second tap must not open a second print screen. */
+  const opening = useRef(false);
+
+  const generateReport = async () => {
+    if (opening.current) {
+      return;
+    }
+    opening.current = true;
+    try {
+      const data = await loadReportData(assessmentId, patient, medic);
+      if (!data) {
+        Alert.alert(
+          'Report not made',
+          'This evacuation is not saved on this tablet.',
+        );
+      } else if (
+        !(await printReport(buildReportHtml(data), reportName(data)))
+      ) {
+        Alert.alert(
+          'Report not made',
+          'This tablet could not open its print screen. The record is still saved; open “Summary of total evacuation” to read it.',
+        );
+      }
+    } catch {
+      Alert.alert(
+        'Report not made',
+        'The saved record could not be read. Please try again.',
+      );
+    } finally {
+      opening.current = false;
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -126,8 +166,7 @@ export function EvacuationCompletedScreen({
             Evacuation Completed
           </Text>
           <Text style={styles.lead}>
-            The casualty evacuation record is complete, saved on this tablet and
-            read only.
+            The casualty evacuation record is complete and saved on this tablet.
           </Text>
           <Text style={styles.patientName}>
             {patient.name ?? 'Unidentified casualty'} · {patient.idLabel}{' '}
@@ -191,7 +230,10 @@ export function EvacuationCompletedScreen({
               onPress={() =>
                 entry
                   ? onSummary(entry)
-                  : comingNext('Summary', 'The evacuation summary')
+                  : Alert.alert(
+                      'Summary not ready',
+                      'The saved record is still loading. Please try again.',
+                    )
               }
             />
           </View>
@@ -199,14 +241,15 @@ export function EvacuationCompletedScreen({
             <SecondaryButton
               title="Track case"
               icon={<Icon name="mapPin" size={20} color={colors.primary} />}
-              onPress={() => comingNext('Track case', 'Case tracking')}
+              onPress={onTrackCase}
             />
           </View>
           <View style={wide ? styles.cell : undefined}>
             <SecondaryButton
               title="Generate report"
-              icon={<Icon name="cloudUp" size={20} color={colors.primary} />}
-              onPress={() => comingNext('Generate report', 'Report generation')}
+              icon={<Icon name="report" size={20} color={colors.primary} />}
+              onPress={generateReport}
+              accessibilityHint="Print the full evacuation record or save it as a PDF"
             />
           </View>
           <View style={wide ? styles.cell : undefined}>

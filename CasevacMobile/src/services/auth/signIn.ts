@@ -14,6 +14,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEMO_ACCOUNTS } from '../../data/mockData';
 import { loadSampleCasualties } from '../demo/sampleCasualties';
+import { EMERGENCY_USER_ID } from '../evacuation/audit';
 import type { Clinician } from '../../types';
 import {
   getProvisioningStore,
@@ -289,7 +290,7 @@ export async function startEmergencySession(
     // Logging must never block emergency care.
   }
   return {
-    id: 'EMERGENCY',
+    id: EMERGENCY_USER_ID,
     rank: '',
     displayName: 'Emergency access',
     team: 'Not signed in',

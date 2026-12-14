@@ -13,7 +13,7 @@
  * copy so later sign-ins work offline. Emergency Record opens the app without
  * signing in (forgotten password / no network), marked as unverified.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -42,6 +42,7 @@ import {
   UserIcon,
 } from '../components';
 import { RadarBackdrop } from '../components/RadarBackdrop';
+import { getProfileEditStore } from '../services/account/profile';
 import {
   getDefaultAuthDeps,
   signIn,
@@ -65,6 +66,7 @@ import {
   LOGIN_STATIONS,
   type LoginStation,
 } from '../services/auth/station';
+import { RequestAccountScreen } from './RequestAccountScreen';
 
 // The app's name (Jeevan) lives in src/brand.ts.
 
@@ -103,6 +105,8 @@ export function LoginScreen({
   const passwordRef = useRef<TextInputInstance>(null);
   const [connectivity, setConnectivity] = useState<Connectivity>('checking');
   const deps = authDeps ?? getDefaultAuthDeps();
+  const [requesting, setRequesting] = useState(false);
+  const closeRequest = useCallback(() => setRequesting(false), []);
 
   // Check the base server once; when reachable, report offline sign-ins and
   // drop saved copies the dashboard has revoked.
@@ -153,7 +157,8 @@ export function LoginScreen({
         if (result.clinician.signInMode === 'online') {
           setConnectivity('online');
         }
-        onSignIn(result.clinician);
+        // The medic's own name / phone changes made on this tablet.
+        onSignIn(await getProfileEditStore().apply(result.clinician));
       } else {
         setAuthError(result.message);
       }
@@ -186,6 +191,10 @@ export function LoginScreen({
       ],
     );
   };
+
+  if (requesting) {
+    return <RequestAccountScreen onBack={closeRequest} />;
+  }
 
   const connectivityLabel =
     connectivity === 'checking'
@@ -419,6 +428,7 @@ export function LoginScreen({
                   style={styles.loginButton}
                 />
 
+                <View style={styles.links}>
                 <Pressable
                   onPress={handleForgotPassword}
                   accessibilityRole="button"
@@ -431,6 +441,24 @@ export function LoginScreen({
                 >
                   <Text style={styles.forgotText}>Forgot Password?</Text>
                 </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    setPassword('');
+                    setRequesting(true);
+                  }}
+                  disabled={submitting}
+                  accessibilityRole="button"
+                  accessibilityLabel="Request an account"
+                  accessibilityHint="For medics and doctors without a user ID"
+                  style={({ pressed }) => [
+                    styles.forgot,
+                    pressed && styles.forgotPressed,
+                  ]}
+                >
+                  <Text style={styles.forgotText}>Request an account</Text>
+                </Pressable>
+                </View>
 
                 <Pressable
                   onPress={handleEmergency}
@@ -760,6 +788,12 @@ const styles = StyleSheet.create({
   stationMeaning: {
     ...typography.helper,
     color: colors.textSecondary,
+  },
+  links: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: spacing.sm,
   },
   forgot: {
     alignSelf: 'center',

@@ -5,7 +5,7 @@
  *   left  — Scan QR Tag · ID search · Register New Casualty
  *           Continue Active Evacuations (this medic, not yet handed over)
  *           Operational Snapshot: My Casualties / All on Tablet toggle,
- *           count tiles, triage donut and casualties by Coy
+ *           count tiles, triage donut and casualties by COY
  *   right — Pending Handovers & Alerts (derived from the records)
  *           My Recent Records (created by this medic; compact rows)
  * Portrait (one column): actions, alerts, active evacuations, snapshot,
@@ -15,8 +15,7 @@
  * (assessment + interventions & triage) — no demo casualties. An empty tablet
  * shows empty lists and zero counts. The top bar still marks a demo sign-in
  * account ("· Demo" under the medic).
- * Screens that do not exist yet (evacuation record, handover, sync) explain
- * that when opened — nothing pretends to work.
+ * "View all" and the alerts open the full list (RecordsListScreen).
  */
 import React, { useMemo, useState } from 'react';
 import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -57,6 +56,7 @@ import type { FieldLink } from '../services/patients/fieldRegistry';
 import { colors, radius, spacing } from '../theme/tokens';
 import type { Clinician } from '../types';
 import { formatTime } from '../utils/format';
+import type { RecordsView } from './RecordsListScreen';
 
 interface HomeScreenProps {
   clinician: Clinician;
@@ -68,8 +68,11 @@ interface HomeScreenProps {
   onReceivePatient: () => void;
   /** Reopen an evacuation (in its patient tab) at its next unsaved step. */
   onContinueEvacuation: (assessmentId: string) => void;
-  /** My Recent Records → the casualty's history (read only). */
-  onOpenRecord?: (row: CasualtySummary) => void;
+  /** My Recent Records → the casualty's history. */
+  onOpenRecord: (row: CasualtySummary) => void;
+  /** "View all" and the alerts → the full list. */
+  onViewRecords: (view: RecordsView) => void;
+  onAccount: () => void;
   onSignOut: () => void;
   /** Injected in tests; defaults to the directory downloaded at sign-in. */
   directory?: IdentityDirectory;
@@ -100,12 +103,6 @@ export function syncSummary(outcome: SyncOutcome): string {
   return `${parts.join(', ')}.${refused}`;
 }
 
-const comingNext = (title: string, what: string) =>
-  Alert.alert(
-    `${title} — coming next`,
-    `${what} is built in the next phase. No data has been changed.`,
-  );
-
 export function HomeScreen({
   clinician,
   onScanPatient,
@@ -114,6 +111,8 @@ export function HomeScreen({
   onReceivePatient,
   onContinueEvacuation,
   onOpenRecord,
+  onViewRecords,
+  onAccount,
   onSignOut,
   directory,
 }: HomeScreenProps) {
@@ -126,7 +125,7 @@ export function HomeScreen({
   const serverStatus = useServerStatus();
   // While the base server is reachable, send saved records and fetch other
   // tablets' — then refresh the figures (queued count, last sync).
-  const { syncNow } = useAutoSync(
+  const { syncing, syncNow } = useAutoSync(
     serverStatus === 'online',
     clinician.station ?? 'RAP',
     reload,
@@ -157,8 +156,6 @@ export function HomeScreen({
     [data, now],
   );
 
-  const openAccount = () => confirmLogOut(onSignOut);
-
   const onAlertAction = (alert: HomeAlert) => {
     if (alert.id === 'unsynced') {
       syncNow()
@@ -169,10 +166,8 @@ export function HomeScreen({
           ),
         )
         .catch(() => undefined);
-    } else if (alert.id === 'reassess') {
-      comingNext('Reassessment', 'The reassessment screen');
     } else {
-      comingNext('Handover', 'The handover screen');
+      onViewRecords(alert.id);
     }
   };
 
@@ -200,7 +195,11 @@ export function HomeScreen({
 
   const alertsCard = (
     <Card title="Pending Handovers & Alerts">
-      <AlertCards alerts={alerts} onAction={onAlertAction} />
+      <AlertCards
+        alerts={alerts}
+        onAction={onAlertAction}
+        syncing={syncing}
+      />
     </Card>
   );
 
@@ -209,7 +208,7 @@ export function HomeScreen({
       title="Continue Active Evacuations"
       action={{
         label: `View all (${active.length})`,
-        onPress: () => comingNext('Evacuations', 'The evacuations list'),
+        onPress: () => onViewRecords('active'),
       }}
     >
       <EvacuationRows
@@ -217,7 +216,7 @@ export function HomeScreen({
         onContinue={row =>
           row.assessmentId
             ? onContinueEvacuation(row.assessmentId)
-            : comingNext('Continue evacuation', 'Continuing this record')
+            : onOpenRecord(row)
         }
         emptyText="No active evacuations. Scan a tag to start one."
       />
@@ -230,7 +229,7 @@ export function HomeScreen({
       subtitle={`Created by ${medicName}`}
       action={{
         label: `View all (${mine.length})`,
-        onPress: () => comingNext('My records', 'The full records list'),
+        onPress: () => onViewRecords('mine'),
       }}
     >
       <RecentRecordRows
@@ -283,7 +282,8 @@ export function HomeScreen({
         queued: data?.sync.queued ?? 0,
         lastSyncedAt: data?.sync.lastSyncedAt ?? null,
       }}
-      onAccount={openAccount}
+      onAccount={onAccount}
+      onLogOut={() => confirmLogOut(onSignOut)}
     >
       {twoColumns ? (
         <View style={styles.columns}>

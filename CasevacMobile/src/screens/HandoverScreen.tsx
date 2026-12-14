@@ -92,6 +92,8 @@ interface HandoverScreenProps {
   /** Keeps unsaved input across tab switches and restarts (patient tabs). */
   draftKey?: string;
   directory?: IdentityDirectory;
+  /** Correcting a saved record: Save returns to it, not to the next step. */
+  editing?: boolean;
 }
 
 type SectionKey = 'A' | 'B' | 'C' | 'D';
@@ -235,6 +237,7 @@ export function HandoverScreen({
   store,
   draftKey,
   directory,
+  editing = false,
 }: HandoverScreenProps) {
   const { width } = useWindowDimensions();
   const wide = width >= 900;
@@ -362,7 +365,11 @@ export function HandoverScreen({
     try {
       let record: HandoverRecord;
       if (saved) {
-        record = await handovers.update(saved.id, result.value);
+        record = await handovers.update(
+          saved.id,
+          result.value,
+          recordedBy,
+        );
         await refreshEvacuationHistory(assessmentId);
       } else {
         record = await handovers.save(result.value, {
@@ -710,11 +717,13 @@ export function HandoverScreen({
           ) : null}
         </FormSection>
 
-        <Notice
-          tone="warning"
-          title="Next: Prepare Evacuation"
-          message="Saving marks the casualty In transit. The handover is complete once Prepare Evacuation is saved."
-        />
+        {editing ? null : (
+          <Notice
+            tone="warning"
+            title="Next: Prepare Evacuation"
+            message="Saving marks the casualty In transit. The handover is complete once Prepare Evacuation is saved."
+          />
+        )}
         {errorCount ? (
           <Notice
             tone="error"
@@ -732,10 +741,14 @@ export function HandoverScreen({
         <View style={[styles.actions, wide && styles.actionsWide]}>
           <View style={wide ? styles.actionMain : undefined}>
             <PrimaryButton
-              title="Save & Continue"
+              title={editing ? 'Save changes' : 'Save & Continue'}
               onPress={save}
               loading={saving}
-              accessibilityHint="Saves the handover details and opens Prepare Evacuation"
+              accessibilityHint={
+                editing
+                  ? 'Updates this record and returns to it'
+                  : 'Saves the handover details and opens Prepare Evacuation'
+              }
             />
           </View>
           <View style={wide ? styles.actionSide : undefined}>

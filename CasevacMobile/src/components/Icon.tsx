@@ -35,6 +35,7 @@ export type IconName =
   | 'crosshair'
   | 'flame'
   | 'moreHorizontal'
+  | 'report'
   | 'x';
 
 const PATHS: Record<IconName, React.ReactNode> = {
@@ -80,6 +81,12 @@ const PATHS: Record<IconName, React.ReactNode> = {
     </>
   ),
   check: <Path d="M20 6 9 17l-5-5" />,
+  report: (
+    <>
+      <Path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" />
+      <Path d="M14 3v5h5M9 13h6M9 17h6" />
+    </>
+  ),
   arrowRight: <Path d="M5 12h14M13 6l6 6-6 6" />,
   mapPin: (
     <>

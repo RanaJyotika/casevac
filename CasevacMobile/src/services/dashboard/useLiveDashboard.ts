@@ -3,7 +3,7 @@
  * offline, from the records saved on this tablet:
  *
  *   - reloads the records every DASHBOARD_RELOAD_MS (60 s) and whenever the
- *     app returns to the foreground, so counts, triage, the Coy chart and the
+ *     app returns to the foreground, so counts, triage, the COY chart and the
  *     unsynced figure follow what was saved;
  *   - ticks `now` every CLOCK_TICK_MS (30 s), so time-based alerts ("RED
  *     awaiting pickup · 42 min since injury", "Reassessment due") and elapsed

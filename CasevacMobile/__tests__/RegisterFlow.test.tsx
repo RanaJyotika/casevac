@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { Alert, Image, Text } from 'react-native';
+import { NativeModules, Platform, Alert, Image, Text } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import App from '../App';
 import { PatientHistoryStore } from '../src/services/patients/historyStore';
@@ -79,6 +79,8 @@ jest.mock('../src/provisioning/demo-identity-directory.json', () => ({
 }));
 
 type Renderer = ReactTestRenderer.ReactTestRenderer;
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const wait = (ms: number) =>
   new Promise<void>(resolve => setTimeout(() => resolve(), ms));
@@ -512,8 +514,42 @@ test('handover (8) → prepare evacuation (9): search the officer, save both —
     expect(text).toContain(option);
   }
 
+  // Generate report: the whole record goes to the tablet's print screen.
+  const print = jest.fn().mockResolvedValue(true);
+  const os = Platform.OS;
+  Platform.OS = 'android';
+  NativeModules.CasevacPrint = { print };
+  await press(tree, 'Generate report');
+  Platform.OS = os;
+  delete NativeModules.CasevacPrint;
+  expect(print).toHaveBeenCalledTimes(1);
+  const [html, fileName] = print.mock.calls[0];
+  expect(fileName).toMatch(/^JEEVAN-report-PAT-00042-\d{8}-\d{4}$/);
+  expect(html).toContain('Not yet on the next team’s tablet');
+  expect(html).toContain('(MED-DEMO-01)');
+  expect(html).toContain('Meera Iyer');
+
   // Summary of total evacuation = the full read-only report.
   await press(tree, 'Summary of total evacuation');
+  // The printed report says everything the screen says.
+  const printed = html.toLowerCase();
+  const rows = tree.root.findAll(
+    n =>
+      (n.type as { name?: string }).name === 'Row' &&
+      typeof n.props.value === 'string',
+  );
+  expect(rows.length).toBeGreaterThan(30);
+  for (const { props } of rows) {
+    const escape = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').toLowerCase();
+    expect(printed).toMatch(
+      new RegExp(
+        `<th>${escapeRegExp(escape(props.label))}</th><td[^>]*>${escapeRegExp(
+          escape(props.value),
+        )}</td>`,
+      ),
+    );
+  }
   text = allText(tree);
   expect(text).toContain('Handed over · Read only');
   expect(text).toContain('Casualty Assessment');

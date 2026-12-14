@@ -5,7 +5,8 @@
  * fictional records: an empty tablet shows an empty dashboard.
  *
  * One row per casualty (their latest evacuation). Values not recorded stay
- * empty (company, injury time, triage) — never guessed.
+ * empty (unit, COY, injury time, triage) — never guessed. Evacuations marked
+ * entered in error ("deleted") are kept apart and never counted.
  */
 import {
   getAssessmentStore,
@@ -27,9 +28,14 @@ import {
   type HandoverRecord,
   type HandoverStore,
 } from '../evacuation/handover';
+import { resolveIdentity } from '../patients/casualtyHistory';
+import {
+  getFieldRegistry,
+  type FieldPatient,
+} from '../patients/fieldRegistry';
 import { collectLocalForms, countUnsynced } from '../sync/outbox';
 import { getSyncStateStore, type SyncStateStore } from '../sync/syncState';
-import type { CasualtySummary } from './dashboardStats';
+import { companyOf, type CasualtySummary } from './dashboardStats';
 
 export interface SyncStatus {
   /** Last successful sync with the base server; null = never synced. */
@@ -40,6 +46,8 @@ export interface SyncStatus {
 
 export interface DashboardData {
   casualties: CasualtySummary[];
+  /** Evacuations marked entered in error, newest first (one row each). */
+  deleted: CasualtySummary[];
   source: 'LOCAL';
   loadedAt: string;
   sync: SyncStatus;
@@ -67,12 +75,12 @@ function displayId(keys: string[], labelId: string | null): string {
   ).toUpperCase();
 }
 
-/** Pure: evacuation records → one summary per casualty (latest evacuation). */
-export function buildCasualtySummaries(
+/** Pure: evacuation records → one summary per evacuation, newest first. */
+function summariseEvacuations(
   assessments: readonly InitialAssessment[],
   interventions: readonly InterventionsRecord[],
-  handovers: readonly HandoverRecord[] = [],
-  evacuations: readonly EvacuationRecord[] = [],
+  handovers: readonly HandoverRecord[],
+  evacuations: readonly EvacuationRecord[],
 ): CasualtySummary[] {
   const handedOver = new Map(handovers.map(h => [h.assessmentId, h]));
   const evacuated = new Map(evacuations.map(e => [e.assessmentId, e]));
@@ -106,7 +114,8 @@ export function buildCasualtySummaries(
       casualtyId,
       name,
       temporary: casualtyId.startsWith('TEMP-'),
-      company: null,
+      company: companyOf(a?.patientUnit),
+      unit: a?.patientUnit || null,
       // Latest recorded condition wins.
       triage:
         e?.condition ?? r?.triage.category ?? a?.incident.status ?? null,
@@ -128,16 +137,74 @@ export function buildCasualtySummaries(
     add(r, null, r);
   }
 
-  // One row per casualty: keep the latest evacuation.
+  return summaries.sort((x, y) => y.updatedAt.localeCompare(x.updatedAt));
+}
+
+/** Pure: evacuation records → one summary per casualty (latest evacuation). */
+export function buildCasualtySummaries(
+  assessments: readonly InitialAssessment[],
+  interventions: readonly InterventionsRecord[],
+  handovers: readonly HandoverRecord[] = [],
+  evacuations: readonly EvacuationRecord[] = [],
+): CasualtySummary[] {
   const latest = new Map<string, CasualtySummary>();
-  for (const s of summaries) {
-    const seen = latest.get(s.casualtyId);
-    if (!seen || s.updatedAt > seen.updatedAt) {
-      latest.set(s.casualtyId, s);
+  for (const s of summariseEvacuations(
+    assessments.filter(a => !a.enteredInError),
+    interventions,
+    handovers,
+    evacuations,
+  )) {
+    if (!latest.has(s.casualtyId)) {
+      latest.set(s.casualtyId, s); // newest first
     }
   }
-  return [...latest.values()].sort((x, y) =>
-    y.updatedAt.localeCompare(x.updatedAt),
+  return [...latest.values()];
+}
+
+/** Pure: the evacuations marked entered in error, newest first. */
+export function buildDeletedSummaries(
+  assessments: readonly InitialAssessment[],
+  interventions: readonly InterventionsRecord[],
+  handovers: readonly HandoverRecord[] = [],
+  evacuations: readonly EvacuationRecord[] = [],
+): CasualtySummary[] {
+  return summariseEvacuations(
+    assessments.filter(a => a.enteredInError),
+    interventions.filter(r => r.assessmentId),
+    handovers,
+    evacuations,
+  );
+}
+
+/**
+ * Records saved before the unit was part of the assessment show the unit the
+ * casualty was registered with, as their history does.
+ */
+async function withKnownUnits(
+  assessments: readonly InitialAssessment[],
+): Promise<InitialAssessment[]> {
+  let field: Map<string, FieldPatient>;
+  try {
+    const registered = await getFieldRegistry().list();
+    field = new Map(registered.map(p => [p.tempId, p]));
+  } catch {
+    field = new Map();
+  }
+  const fieldRegistry = {
+    find: async (id: string) => field.get(id.trim().toUpperCase()) ?? null,
+  };
+  return Promise.all(
+    assessments.map(async a => {
+      if (a.patientUnit !== undefined) {
+        return a;
+      }
+      const { unit } = await resolveIdentity(
+        a.patientKeys,
+        { casualtyId: '', label: null },
+        { fieldRegistry },
+      );
+      return unit ? { ...a, patientUnit: unit } : a;
+    }),
   );
 }
 
@@ -158,8 +225,9 @@ export async function loadDashboardData(
       (stores.handovers ?? getHandoverStore()).list(),
       (stores.evacuations ?? getEvacuationStore()).list(),
     ]);
+  const shown = await withKnownUnits(assessments);
   const casualties = buildCasualtySummaries(
-    assessments,
+    shown,
     interventions,
     handovers,
     evacuations,
@@ -177,6 +245,12 @@ export async function loadDashboardData(
   ]);
   return {
     casualties,
+    deleted: buildDeletedSummaries(
+      shown,
+      interventions,
+      handovers,
+      evacuations,
+    ),
     sync: {
       lastSyncedAt: syncState.lastSyncedAt,
       queued: countUnsynced(syncState, forms),

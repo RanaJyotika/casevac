@@ -282,6 +282,11 @@ export async function buildTransferPackage(
     assessment.patientKeys,
   );
   const device = await getDeviceKey();
+  const patient = await resolvePatient(
+    assessment.patientKeys,
+    assessment.patientLabel,
+    sources,
+  );
   return {
     format: 'casevac.transfer',
     v: 1,
@@ -294,11 +299,8 @@ export async function buildTransferPackage(
       team: sender.team ?? '',
     },
     senderKey: encodeBase64Url(device.publicKey),
-    patient: await resolvePatient(
-      assessment.patientKeys,
-      assessment.patientLabel,
-      sources,
-    ),
+    // The unit as the medic confirmed or corrected it, when they did.
+    patient: { ...patient, unit: assessment.patientUnit ?? patient.unit },
     evacuation: {
       assessment,
       interventions,

@@ -80,6 +80,8 @@ interface InterventionsScreenProps {
   store?: InterventionsStore;
   /** Keeps unsaved input across tab switches and restarts (patient tabs). */
   draftKey?: string;
+  /** Correcting a saved record: Save returns to it, not to the next step. */
+  editing?: boolean;
 }
 
 type SectionKey = 'A' | 'B' | 'C';
@@ -122,6 +124,7 @@ export function InterventionsScreen({
   onSaved,
   store,
   draftKey,
+  editing = false,
 }: InterventionsScreenProps) {
   const { width } = useWindowDimensions();
   const wide = width >= 900;
@@ -242,6 +245,7 @@ export function InterventionsScreen({
           saved.id,
           result.value,
           assessment.status,
+          recordedBy,
         );
         await refreshEvacuationHistory(assessment.id);
       } else {
@@ -614,7 +618,7 @@ export function InterventionsScreen({
         <View style={[styles.actions, wide && styles.actionsWide]}>
           <View style={wide ? styles.actionMain : undefined}>
             <PrimaryButton
-              title="Save"
+              title={editing ? 'Save changes' : 'Save'}
               onPress={save}
               loading={saving}
               accessibilityHint="Saves interventions and triage on this tablet and adds them to the patient's history"

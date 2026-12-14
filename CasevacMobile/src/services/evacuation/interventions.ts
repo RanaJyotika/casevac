@@ -19,6 +19,7 @@ import {
   type PatientHistoryStore,
 } from '../patients/historyStore';
 import { formatTime12, type KeyValueStorage } from './assessment';
+import { readEdit, stampEdit, type RecordEdit } from './audit';
 import {
   describeInjuryCode,
   normaliseInjuryMarks,
@@ -133,7 +134,7 @@ export function emptyInterventions(
 }
 
 /** Saved record. Yes/No answers left blank are stored as null. */
-export interface InterventionsRecord {
+export interface InterventionsRecord extends RecordEdit {
   id: string;
   /** The assessment this follows, when known. */
   assessmentId: string | null;
@@ -411,6 +412,7 @@ export function normaliseInterventions(
     patientLabel: str(r.patientLabel),
     recordedAt: str(r.recordedAt),
     recordedBy: str(r.recordedBy),
+    ...readEdit(r),
     interventions: {
       bleedingControl: boolOrNull(i.bleedingControl),
       bleedingMethods: Array.isArray(i.bleedingMethods)
@@ -576,6 +578,7 @@ export class InterventionsStore {
     id: string,
     data: Extract<InterventionsValidation, { ok: true }>['value'],
     initialStatus?: TriageCategory | null,
+    editedBy?: string,
   ): Promise<InterventionsRecord> {
     const all = await this.list();
     const i = all.findIndex(r => r.id === id);
@@ -596,9 +599,9 @@ export class InterventionsStore {
       injuryLocations: data.injuryLocations,
       remarks: data.remarks,
     };
-    all[i] = record;
+    all[i] = stampEdit(old, record, editedBy);
     await this.storage.setItem(STORAGE_KEY, JSON.stringify(all));
-    return record;
+    return all[i];
   }
 }
 

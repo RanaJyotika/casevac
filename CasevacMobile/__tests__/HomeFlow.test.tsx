@@ -1,7 +1,7 @@
 /**
  * Home (UI v3): top bar status, first actions (scan, ID search, register),
  * pending handovers & alerts, active evacuations, my recent records,
- * operational snapshot, and log out from the account chip.
+ * operational snapshot, and log out from My Account.
  */
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
@@ -21,6 +21,9 @@ import {
   emptyInterventions,
   validateInterventions,
 } from '../src/services/evacuation/interventions';
+import { getDefaultAuthDeps } from '../src/services/auth/signIn';
+import { getSyncStateStore } from '../src/services/sync/syncState';
+import { getDeviceIdentity } from '../src/services/transfer/deviceKey';
 import type { TriageCategory } from '../src/types';
 
 jest.mock(
@@ -257,7 +260,7 @@ test('Home shows the evacuations recorded on this tablet', async () => {
       false,
     ),
   ).toBeDefined();
-  expect(text).toContain('Casualties by Coy');
+  expect(text).toContain('Casualties by COY');
 });
 
 test('My Casualties / All on Tablet switches the snapshot', async () => {
@@ -358,6 +361,40 @@ test('Continue reopens the evacuation in a tab; Sync now explains an unregistere
   expect(allText(tree)).toContain('Operational Snapshot');
 });
 
+test('Sync now shows that it is working, then says the server is away', async () => {
+  await seedTwo();
+  const { deviceId } = await getDeviceIdentity();
+  await getSyncStateStore().saveRegistration(
+    { deviceId, status: 'REGISTERED' },
+    new Date().toISOString(),
+  );
+  const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const tree = await openHome();
+  let answer!: (reachable: boolean) => void;
+  const check = jest
+    .spyOn(getDefaultAuthDeps().server, 'isReachable')
+    .mockImplementation(() => new Promise(resolve => (answer = resolve)));
+
+  await press(tree, 'Unsynced records: Sync now');
+  await ReactTestRenderer.act(async () => wait(100));
+  const button = find(tree, 'Unsynced records: Syncing…');
+  expect(button.props.disabled).toBe(true);
+  expect(allText(tree)).toContain('Connecting to the base server…');
+  expect(alertSpy).not.toHaveBeenCalled();
+
+  await ReactTestRenderer.act(async () => {
+    answer(false);
+    await wait(100);
+  });
+  expect(alertSpy).toHaveBeenCalledTimes(1);
+  expect(alertSpy).toHaveBeenLastCalledWith(
+    'Not synced',
+    expect.stringContaining('could not be reached'),
+  );
+  expect(find(tree, 'Unsynced records: Sync now').props.disabled).toBe(false);
+  check.mockRestore();
+});
+
 test('a recent record opens the casualty history, then the full report', async () => {
   await seedTwo();
   const tree = await openHome();
@@ -406,10 +443,12 @@ test('a recent record opens the casualty history, then the full report', async (
   expect(allText(tree)).toContain('My Recent Records');
 });
 
-test('Log out from the account chip asks for confirmation, then returns to login', async () => {
+test('Log out from My Account asks for confirmation, then returns to login', async () => {
   const alertSpy = jest.spyOn(Alert, 'alert');
   const tree = await openHome();
-  await press(tree, 'Account and log out');
+  await press(tree, 'My account');
+  expect(alertSpy).not.toHaveBeenCalled();
+  await press(tree, 'Log out');
   const buttons = alertSpy.mock.calls[0][2] as {
     text: string;
     onPress?: () => void;

@@ -477,7 +477,7 @@ export const SAMPLE_CASUALTIES: readonly SampleCasualty[] = [
   {
     fullName: 'Imran Khan',
     rank: 'Sepoy',
-    unit: 'Echo',
+    unit: 'HQ',
     sex: 'MALE',
     bloodGroup: 'B',
     rhFactor: 'NEGATIVE',
@@ -513,7 +513,7 @@ export const SAMPLE_CASUALTIES: readonly SampleCasualty[] = [
   {
     fullName: 'Deepak Thapa',
     rank: 'Rifleman',
-    unit: 'Foxtrot',
+    unit: 'SP',
     sex: 'MALE',
     bloodGroup: 'O',
     rhFactor: 'NEGATIVE',

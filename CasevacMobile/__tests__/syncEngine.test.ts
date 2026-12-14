@@ -231,6 +231,18 @@ test('events from other tablets land in the inbox; this tablet’s own do not', 
   expect((await stateStore.load()).pullCursor).toBe(server.stored.length);
 });
 
+test('Sync now gives up at the quick check when the server does not answer', async () => {
+  await register();
+  await saveAssessment();
+  const none = await runSync({ ...deps(), reachable: async () => false });
+  expect(none.status).toBe('OFFLINE');
+  expect(server.pushes).toBe(0); // no long wait for an upload
+  expect((await stateStore.load()).outbox).toHaveLength(1);
+
+  const ok = await runSync({ ...deps(), reachable: async () => true });
+  expect(ok).toMatchObject({ status: 'SYNCED', sent: 1 });
+});
+
 test('a lost connection loses nothing: the next run finishes the job', async () => {
   await register();
   await saveAssessment();

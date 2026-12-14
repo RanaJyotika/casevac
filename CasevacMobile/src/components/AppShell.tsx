@@ -3,8 +3,8 @@
  *
  * One compact top bar, no side navigation:
  *   CASEVAC / <page>   ·   connectivity + queued records · last sync · clock · medic
- * The medic chip and the "Log out" button next to it both ask to confirm,
- * then sign out. Panels run edge to edge; safe-area insets pad their content.
+ * The medic chip opens My Account; "Log out" next to it asks to confirm, then
+ * signs out. Panels run edge to edge; safe-area insets pad their content.
  */
 import React, { useEffect, useState } from 'react';
 import {
@@ -36,8 +36,9 @@ interface AppShellProps {
   title: string;
   clinician: Clinician;
   status: ShellStatus;
-  /** Opens the account menu (log out). */
+  /** Opens My Account. */
   onAccount: () => void;
+  onLogOut: () => void;
   children: React.ReactNode;
 }
 
@@ -78,6 +79,7 @@ export function AppShell({
   clinician,
   status,
   onAccount,
+  onLogOut,
   children,
 }: AppShellProps) {
   const insets = useSafeAreaInsets();
@@ -172,7 +174,7 @@ export function AppShell({
         <Pressable
           onPress={onAccount}
           accessibilityRole="button"
-          accessibilityLabel="Account and log out"
+          accessibilityLabel="My account"
           accessibilityHint={`Signed in as ${name || clinician.id}`}
           style={({ pressed }) => [
             styles.profile,
@@ -200,7 +202,7 @@ export function AppShell({
         </Pressable>
 
         <Pressable
-          onPress={onAccount}
+          onPress={onLogOut}
           accessibilityRole="button"
           accessibilityLabel="Log out"
           hitSlop={4}

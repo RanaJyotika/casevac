@@ -62,7 +62,7 @@ describe('computeDashboardStats', () => {
       }),
       casualty({
         casualtyId: 'F1',
-        company: 'Foxtrot',
+        company: 'SP',
         triage: 'BLACK',
         stage: 'HANDED_OVER',
         updatedAt: at(3),
@@ -76,7 +76,7 @@ describe('computeDashboardStats', () => {
       counts: { RED: 2, YELLOW: 0, GREEN: 0, BLACK: 0 },
       total: 2,
     });
-    expect(stats.byCompany.find(c => c.company === 'Echo')?.total).toBe(0);
+    expect(stats.byCompany.find(c => c.company === 'HQ')?.total).toBe(0);
     expect(stats.byStage).toEqual({
       AWAITING_PICKUP: 1,
       IN_TRANSFER: 1,
