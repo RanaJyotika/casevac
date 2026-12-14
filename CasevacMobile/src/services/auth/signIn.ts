@@ -12,6 +12,7 @@
  * Emergency access (no sign-in) is separate: see startEmergencySession.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { FIRST_SIGN_IN_TIMEOUT_MS, SIGN_IN_TIMEOUT_MS } from '../../config';
 import { DEMO_ACCOUNTS } from '../../data/mockData';
 import { loadSampleCasualties } from '../demo/sampleCasualties';
 import { EMERGENCY_USER_ID } from '../evacuation/audit';
@@ -164,6 +165,7 @@ export async function signIn(
     reports,
     station,
     claim,
+    cached ? SIGN_IN_TIMEOUT_MS : FIRST_SIGN_IN_TIMEOUT_MS,
   );
 
   if (online.kind === 'ok') {

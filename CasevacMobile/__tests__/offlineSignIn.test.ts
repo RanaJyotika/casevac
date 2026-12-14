@@ -2,6 +2,7 @@
  * Online-first sign-in with offline fallback (services/auth/signIn.ts).
  * Uses a fake dashboard server and in-memory tablet storage.
  */
+import { FIRST_SIGN_IN_TIMEOUT_MS, SIGN_IN_TIMEOUT_MS } from '../src/config';
 import { OfflineCredentialStore } from '../src/services/auth/offlineCredentialStore';
 import type { ServerClient } from '../src/services/auth/serverClient';
 import {
@@ -269,4 +270,19 @@ test('demo accounts take the selected station', async () => {
   const { deps } = setup();
   const result = await signIn('med-demo-01', '1234', deps, 'ADS');
   expect(result.ok && result.clinician.station).toBe('ADS');
+});
+
+test('a first sign-in waits for a sleeping server; later ones fall back to offline sooner', async () => {
+  const { deps } = setup();
+  const waits: (number | undefined)[] = [];
+  const server: ServerClient = {
+    ...deps.server,
+    signIn: (...args) => {
+      waits.push(args[5]);
+      return deps.server.signIn(...args);
+    },
+  };
+  await signIn('DOC-00001', PASSWORD, { ...deps, server });
+  await signIn('DOC-00001', PASSWORD, { ...deps, server });
+  expect(waits).toEqual([FIRST_SIGN_IN_TIMEOUT_MS, SIGN_IN_TIMEOUT_MS]);
 });

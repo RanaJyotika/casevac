@@ -80,6 +80,9 @@ interface LoginScreenProps {
 
 type Connectivity = 'checking' | 'online' | 'offline';
 
+/** After this long, the screen explains that it is still signing in. */
+const SLOW_SIGN_IN_MS = 4000;
+
 interface FieldErrors {
   userId?: string;
   password?: string;
@@ -102,6 +105,7 @@ export function LoginScreen({
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [authError, setAuthError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [slow, setSlow] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
   const [connectivity, setConnectivity] = useState<Connectivity>('checking');
   const deps = authDeps ?? getDefaultAuthDeps();
@@ -150,6 +154,9 @@ export function LoginScreen({
     }
 
     setSubmitting(true);
+    // A first sign-in is slow: the server may be asleep, and offline sign-in
+    // is prepared on the tablet.
+    const slowTimer = setTimeout(() => setSlow(true), SLOW_SIGN_IN_MS);
     try {
       const result = await signIn(userId, password, deps, station);
       if (result.ok) {
@@ -163,6 +170,8 @@ export function LoginScreen({
         setAuthError(result.message);
       }
     } finally {
+      clearTimeout(slowTimer);
+      setSlow(false);
       setSubmitting(false);
     }
   };
@@ -417,6 +426,14 @@ export function LoginScreen({
                     tone="error"
                     title="LOGIN FAILED"
                     message={authError}
+                  />
+                ) : null}
+
+                {slow ? (
+                  <Notice
+                    tone="warning"
+                    title="STILL SIGNING IN"
+                    message="The first sign-in on a tablet can take a minute or two. Keep this screen open."
                   />
                 ) : null}
 

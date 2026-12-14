@@ -52,6 +52,8 @@ export interface ServerClient {
     station?: LoginStation | null,
     /** This tablet's sync identity, registered by the server. */
     device?: DeviceClaim | null,
+    /** How long to wait for the answer (default: the client's timeout). */
+    waitMs?: number,
   ): Promise<ServerSignInResult>;
   /** Returns null when the server cannot be reached. */
   sync(
@@ -123,7 +125,14 @@ export function createServerClient(
       return !!res && res.ok;
     },
 
-    async signIn(userId, password, offlineLogins, station, device) {
+    async signIn(
+      userId,
+      password,
+      offlineLogins,
+      station,
+      device,
+      waitMs = timeoutMs,
+    ) {
       const res = await request(
         '/api/mobile/auth/login',
         json({
@@ -135,7 +144,7 @@ export function createServerClient(
           ...(device ?? {}),
         }),
         baseUrl,
-        timeoutMs,
+        waitMs,
       );
       if (!res) {
         return { kind: 'unreachable' };
