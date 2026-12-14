@@ -94,6 +94,16 @@ const { rows: [used] } = await target.query(
 if (Number(used.n) > 0) {
   console.log("3. The online database already has data, so nothing was copied.");
 } else {
+  // The local database may have columns added by another branch's migration.
+  const columnsOf = async client =>
+    (await client.query(
+      "SELECT table_name || '.' || column_name AS name FROM information_schema.columns WHERE table_schema = 'casevac' AND table_name = ANY($1)",
+      [TABLES],
+    )).rows.map(r => r.name);
+  const online = new Set(await columnsOf(target));
+  const unknown = (await columnsOf(source)).filter(name => !online.has(name));
+  if (unknown.length) console.log(`   Not copied (this version does not use them): ${unknown.join(", ")}`);
+
   await source.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   await target.query("BEGIN");
   try {
