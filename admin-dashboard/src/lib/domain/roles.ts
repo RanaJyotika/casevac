@@ -14,6 +14,7 @@ export type Permission =
   | "identity.manage"
   | "teams.manage"
   | "system.configure"
+  | "clinical.view"
   | "clinical.record"
   | "clinical.handover";
 
@@ -26,6 +27,7 @@ export const PERMISSIONS: Record<
   "identity.manage": { label: "Issue, reissue and revoke QR", surface: "Dashboard" },
   "teams.manage": { label: "Create and manage medical teams", surface: "Dashboard" },
   "system.configure": { label: "System settings and demo data", surface: "Dashboard" },
+  "clinical.view": { label: "View synced casualty records", surface: "Dashboard" },
   "clinical.record": { label: "Record casualty care events", surface: "Mobile app" },
   "clinical.handover": { label: "Prepare / acknowledge handover", surface: "Mobile app" },
 };
@@ -93,13 +95,14 @@ export const ROLE_DEFINITIONS: Record<RoleId, RoleDefinition> = {
     category: "STAFF",
     clinical: false,
     teamEligible: false,
-    description: "Full dashboard administration. No clinical access.",
+    description: "Full dashboard administration, including viewing synced casualty records.",
     permissions: [
       "personnel.view",
       "personnel.manage",
       "identity.manage",
       "teams.manage",
       "system.configure",
+      "clinical.view",
     ],
   },
 };

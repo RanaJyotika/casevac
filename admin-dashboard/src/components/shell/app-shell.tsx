@@ -20,7 +20,17 @@ function SignOutButton({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function AppShell({ actor, dataSourceLabel, children }: { actor: Actor; dataSourceLabel: string; children: ReactNode }) {
+export function AppShell({
+  actor,
+  dataSourceLabel,
+  syncAvailable,
+  children,
+}: {
+  actor: Actor;
+  dataSourceLabel: string;
+  syncAvailable: boolean;
+  children: ReactNode;
+}) {
   return (
     <div className="flex min-h-screen">
       {/* Desktop sidebar */}
@@ -49,7 +59,7 @@ export function AppShell({ actor, dataSourceLabel, children }: { actor: Actor; d
             <div className="flex flex-wrap items-center gap-2">
               <DemoBadge />
               <Badge tone="neutral">Data: {dataSourceLabel}</Badge>
-              <Badge tone="neutral">Mobile sync: not connected</Badge>
+              <Badge tone="neutral">Tablet sync: {syncAvailable ? "available" : "not available"}</Badge>
             </div>
             <div className="hidden items-center gap-3 text-sm lg:flex">
               <span className="text-ink-2">

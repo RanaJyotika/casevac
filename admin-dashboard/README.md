@@ -109,6 +109,9 @@ tests/                 Vitest service tests
   See `INTEGRATION.md`.
 * **Persistence:** `CASEVAC_DATA_SOURCE=demo-file` → `.data/casevac-demo-db.json` (server-side, git-ignored,
   atomic writes, in-process lock). A PostgreSQL/API implementation plugs in behind `lib/data/repository.ts`.
+* **Casualty records:** `/records` shows the events tablets push to `/api/mobile/sync/push`, put together per
+  evacuation by `lib/services/casualty-record-service.ts` (newest version of each form; nothing stored or changed).
+  `lib/clinical/` reads the tablet's forms and body-chart marks; keep it in step with `CasevacMobile`.
 * **Audit:** every change appends an `AuditEvent` (IDs only); `setAuditSink()` is the hook for a central service.
 * **Next.js 16 note:** `cacheComponents` is disabled on purpose (fully dynamic, session-gated app).
 
@@ -116,8 +119,9 @@ tests/                 Vitest service tests
 
 * Demo authentication: one configured admin account; no per-user accounts, MFA, lockout or role-based sign-in.
 * JSON file store: unencrypted, single-process, no backups — fictional data only.
-* No backend or mobile synchronisation. Phones verify QR signatures offline, but identities reach them only via
-  the demo `npm run mobile:provision` step (bundled, unencrypted files).
+* Tablet sync needs the PostgreSQL data source. A tablet downloads identities only at an online sign-in, so a newly
+  registered soldier reaches it after the medic signs out and in again. The dashboard shows what has arrived
+  (Casualty Records); it cannot see forms a tablet has not sent yet.
 * The QR issuer key is a development key in `.env.local`. Production needs a protected signing service (HSM/KMS).
 * Professional registration details are recorded but not verified. No sign-in credentials are issued to staff.
 * NFC cards are written and verified in software against a simulated card; the USB reader path is untested until

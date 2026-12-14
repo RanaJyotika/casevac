@@ -2,25 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge, RecordStatusBadge } from "@/components/ui/badge";
 import { LinkButton } from "@/components/ui/button";
-import { Alert, EmptyState, PageHeader, Panel, Table, Td, Th } from "@/components/ui/layout";
+import { Alert, EmptyState, PageHeader, Panel, StatCard, Table, Td, Th } from "@/components/ui/layout";
 import { CATEGORY_LABELS } from "@/lib/domain/roles";
 import { formatDateTime } from "@/lib/format";
+import { getRecordsOverview } from "@/lib/services/casualty-record-service";
 import { getDashboardSummary } from "@/lib/services/stats-service";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-function StatCard({ label, value, detail, href }: { label: string; value: number; detail: string; href: string }) {
-  return (
-    <Link href={href} className="flex flex-col gap-1.5 rounded-md border border-line bg-surface p-4 hover:border-brand">
-      <span className="text-[13px] text-muted">{label}</span>
-      <span className="text-3xl font-bold text-ink">{value}</span>
-      <span className="text-xs text-muted">{detail}</span>
-    </Link>
-  );
-}
-
 export default async function DashboardPage() {
-  const s = await getDashboardSummary();
+  const [s, records] = await Promise.all([getDashboardSummary(), getRecordsOverview()]);
+  const evacuations = records?.evacuations.filter(r => !r.assessment?.data.deleted) ?? [];
   const attention = [
     { count: s.soldiersWithoutActiveQr, text: "Active soldiers without an active QR", href: "/qr?view=unassigned" },
     { count: s.qr.awaitingWristband, text: "QR codes not yet marked as issued on a wristband", href: "/qr?view=awaiting" },
@@ -35,8 +27,15 @@ export default async function DashboardPage() {
       />
 
       <Alert tone="info">
-        Fictional records only. Registered identities are <strong>not yet available on medic phones</strong> — mobile
-        provisioning requires the backend (see Settings → Mobile integration).
+        Fictional records only.{" "}
+        {records ? (
+          <>
+            Tablets download registered soldiers and staff when a medic <strong>signs in online</strong> with a login
+            issued here. What they record appears under Casualty Records after the tablet syncs.
+          </>
+        ) : (
+          <>Tablets cannot sync while the dashboard runs on the local demo file.</>
+        )}
       </Alert>
 
       {s.isEmpty ? (
@@ -62,6 +61,14 @@ export default async function DashboardPage() {
         <StatCard label="Medics" value={s.people.MEDIC.total} detail={`${s.people.MEDIC.active} active`} href="/personnel?category=MEDIC" />
         <StatCard label="Doctors / MOs" value={s.people.DOCTOR.total} detail={`${s.people.DOCTOR.active} active`} href="/personnel?category=DOCTOR" />
         <StatCard label="Active medical teams" value={s.teams.active} detail={`${s.teams.total} teams in total`} href="/teams" />
+        {records ? (
+          <StatCard
+            label="Evacuations synced"
+            value={evacuations.length}
+            detail={`${evacuations.filter(r => r.stage === "HANDED_OVER").length} handed over`}
+            href="/records"
+          />
+        ) : null}
         <StatCard label="Active QR codes" value={s.qr.active} detail={`${s.qr.revokedOrReplaced} revoked or replaced`} href="/qr" />
       </section>
 

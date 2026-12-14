@@ -44,6 +44,22 @@ const deviceFromRow = (r: DeviceRow): DeviceRecord => ({
   revokedAt: r.revoked_at ? r.revoked_at.toISOString() : null,
 });
 
+/** An event with how it reached this server (for the Casualty Records pages). */
+export interface StoredEvent extends Omit<PulledEvent, "signature"> {
+  receivedAt: string;
+  /** The tablet that sent it; another one than `deviceId` when it was relayed. */
+  receivedVia: string;
+}
+
+/** A tablet and how much of what it wrote has arrived. */
+export interface DeviceSyncStatus extends Omit<DeviceRecord, "publicKey"> {
+  /** Events written by this tablet that are stored here. */
+  received: number;
+  /** Highest number this tablet gave an event; it numbers them 1, 2, 3 … */
+  highestSeq: number;
+  lastReceivedAt: string | null;
+}
+
 /** REGISTERED = new · UPDATED = known, same key · KEY_MISMATCH = ID or key already bound to something else. */
 export type DeviceRegistration = "REGISTERED" | "UPDATED" | "KEY_MISMATCH" | "REVOKED";
 
@@ -246,5 +262,67 @@ export class SyncStore {
       [unit, after, limit],
     );
     return rows.map(eventFromRow);
+  }
+
+  /* ---------------------------- Dashboard views ---------------------------- */
+
+  /** Every stored event, or those of one casualty, in the order received. */
+  async listEvents(casualtyId: string | null = null): Promise<StoredEvent[]> {
+    const { rows } = await this.pool.query<Omit<EventRow, "signature"> & { received_at: Date; received_via: string }>(
+      `SELECT e.server_seq, e.event_id, e.casualty_id, e.episode_id, e.type, e.schema_v, e.payload,
+              e.supersedes::text[] AS supersedes, e.author_id, e.facility, e.device_id, e.device_seq,
+              e.recorded_at, e.received_at, e.received_via
+       FROM event e
+       WHERE $1::uuid IS NULL OR e.casualty_id = $1
+       ORDER BY e.server_seq`,
+      [casualtyId],
+    );
+    return rows.map(r => ({
+      serverSeq: Number(r.server_seq),
+      eventId: r.event_id,
+      casualtyId: r.casualty_id,
+      episodeId: r.episode_id,
+      type: r.type,
+      schemaV: r.schema_v,
+      payload: r.payload,
+      supersedes: r.supersedes,
+      authorId: r.author_id,
+      facility: r.facility,
+      deviceId: r.device_id,
+      deviceSeq: Number(r.device_seq),
+      recordedAt: r.recorded_at.toISOString(),
+      receivedAt: r.received_at.toISOString(),
+      receivedVia: r.received_via,
+    }));
+  }
+
+  /** The casualty an evacuation (episode) or casualty ID belongs to. */
+  async findCasualtyId(id: string): Promise<string | null> {
+    const { rows } = await this.pool.query<{ casualty_id: string }>(
+      "SELECT casualty_id FROM event WHERE casualty_id = $1 OR episode_id = $1 LIMIT 1",
+      [id],
+    );
+    return rows[0]?.casualty_id ?? null;
+  }
+
+  async listDeviceSync(): Promise<DeviceSyncStatus[]> {
+    const { rows } = await this.pool.query<
+      DeviceRow & { received: string; highest_seq: string; last_received_at: Date | null }
+    >(
+      `SELECT d.*, count(e.event_id) AS received, COALESCE(max(e.device_seq), 0) AS highest_seq,
+              max(e.received_at) AS last_received_at
+       FROM device d LEFT JOIN event e ON e.device_id = d.device_id
+       GROUP BY d.device_id
+       ORDER BY d.last_seen_at DESC NULLS LAST, d.registered_at`,
+    );
+    return rows.map(r => {
+      const { publicKey: _publicKey, ...device } = deviceFromRow(r);
+      return {
+        ...device,
+        received: Number(r.received),
+        highestSeq: Number(r.highest_seq),
+        lastReceivedAt: r.last_received_at ? r.last_received_at.toISOString() : null,
+      };
+    });
   }
 }

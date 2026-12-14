@@ -13,6 +13,7 @@ import { getIssuerKey } from "@/lib/crypto/qr-issuer";
 import { QR_FORMAT_DESCRIPTION } from "@/lib/domain/qr-format";
 import { param } from "@/lib/format";
 import { getDashboardSummary } from "@/lib/services/stats-service";
+import { getSyncStore } from "@/lib/sync/sync-service";
 import packageJson from "../../../../package.json";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -30,6 +31,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const summary = await getDashboardSummary();
   const issuer = getIssuerKey();
   const cardKeys = getCardMasterKeys();
+  const syncAvailable = getSyncStore() !== null;
 
   return (
     <>
@@ -63,7 +65,10 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                 ),
               },
               { label: "Backend / PostgreSQL", value: repo.kind === "backend" ? "In use" : "Not in use (CASEVAC_DATA_SOURCE=demo-file)" },
-              { label: "Mobile synchronisation", value: "Not connected" },
+              {
+                label: "Mobile synchronisation",
+                value: syncAvailable ? "Available (see Casualty Records for each tablet’s last sync)" : "Not available (needs PostgreSQL)",
+              },
               {
                 label: "NFC patient cards",
                 value: cardKeys ? (
@@ -99,17 +104,17 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
 
       <Panel title="Mobile integration">
         <div className="flex flex-col gap-4 p-5 text-sm leading-6 text-ink-2">
-          <Alert tone="warn" title="Not synchronised">
-            Generating a QR here does <strong>not</strong> make the patient&apos;s details available on a disconnected
-            medic phone. A phone can verify the QR signature offline, but names and revocations come from an identity
-            directory provisioned to it beforehand. Live provisioning needs the shared backend, device enrolment and
-            encryption, none of which exist yet.
+          <Alert tone="warn" title="New soldiers need an online sign-in">
+            Registering a soldier here does <strong>not</strong> put their details on a tablet that is already signed in.
+            The tablet can verify the QR signature offline, but names and revocations come from the identity directory it
+            downloads when a medic signs in online. After registering someone new, sign out of the app and sign in again
+            while connected.
           </Alert>
           <ol className="flex list-decimal flex-col gap-1.5 pl-5">
             <li>The medic app scans the wristband and checks the Ed25519 signature against its trusted issuer public key.</li>
             <li>It looks the credential up in its local identity directory to check revocation and show the soldier&apos;s details.</li>
             <li>A verified credential missing from the directory is shown as “Patient details unavailable offline”, never guessed.</li>
-            <li>Evacuation incidents and clinical events stay in the mobile app and sync later via the backend.</li>
+            <li>Evacuation records are saved on the tablet first and appear under Casualty Records after the tablet syncs.</li>
           </ol>
           {issuer.ok ? (
             <div className="flex flex-col gap-1">

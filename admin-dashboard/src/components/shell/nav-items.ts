@@ -1,4 +1,5 @@
 import {
+  ClipboardPlus,
   KeyRound,
   LayoutDashboard,
   QrCode,
@@ -20,6 +21,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/records", label: "Casualty Records", icon: ClipboardPlus },
   { href: "/personnel", label: "Personnel", icon: Users },
   { href: "/register/soldier", label: "Register Soldier", icon: UserPlus },
   { href: "/register/staff", label: "Register Medic / Doctor", icon: Stethoscope },

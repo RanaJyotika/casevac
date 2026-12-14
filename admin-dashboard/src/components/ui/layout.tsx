@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
 
@@ -50,6 +51,17 @@ export function Panel({
       <div className={bodyClassName}>{children}</div>
       {footer ? <div className="border-t border-line bg-canvas px-5 py-3 text-sm text-ink-2">{footer}</div> : null}
     </section>
+  );
+}
+
+/** A figure that links to the list behind it. */
+export function StatCard({ label, value, detail, href }: { label: string; value: number; detail: string; href: string }) {
+  return (
+    <Link href={href} className="flex flex-col gap-1.5 rounded-md border border-line bg-surface p-4 hover:border-brand">
+      <span className="text-[13px] text-muted">{label}</span>
+      <span className="text-3xl font-bold text-ink">{value}</span>
+      <span className="text-xs text-muted">{detail}</span>
+    </Link>
   );
 }
 
