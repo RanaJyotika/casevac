@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   poweredByHeader: false,
   serverExternalPackages: ["qrcode"],
+  // `next build` checks the dashboard only: some tests import the tablet app, whose packages are
+  // not installed on a host. `npm run typecheck` still covers tests and scripts.
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   turbopack: {
     rules: {
       "*.css": {
